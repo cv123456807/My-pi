@@ -18,3 +18,6 @@ desktop.ini
 
 # tools/ 是独立仓库：由 git submodule 记录精确提交，不在本仓库重复存文件
 # 说明：运行时数据在 ~/.pi/agent（会话 JSONL、标签、图），不属于项目目录
+
+# 临时试验目录（诊断脚本、截图，不进仓库）
+pi-test/

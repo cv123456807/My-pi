@@ -7,6 +7,7 @@
 
 ### 🔧 杂项
 
+- **submodule**：tools v0.4.2（修终端窗口被隐藏创建导致看不到 pi）
 - **submodule**：tools v0.4.1（修复逻辑视图双击打开 pi）
 - **tools**：升级子模块至 v0.4.0（分支流自动补记）
 - **submodule**：更新 tools 至 v0.3.0（前端历史页独立视图窗口）
