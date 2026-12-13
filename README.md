@@ -43,3 +43,5 @@ node tools/scripts/git/install.mjs --status
 ```
 
 查看：`node tools/scripts/git/changelog.mjs show`
+> 分支协作：功能分支不写日志，合并回 `main` 后下一次提交自动补记，或立即执行
+> `node tools/scripts/git/changelog.mjs sync`。
