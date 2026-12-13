@@ -7,6 +7,7 @@
 
 ### 🔧 杂项
 
+- **submodule**：tools v0.6.0（历史卡片=逻辑视图根节点 / 双击开根图 / Pi.lnk 开前端）
 - **submodule**：tools v0.4.2（修终端窗口被隐藏创建导致看不到 pi）
 - **submodule**：tools v0.4.1（修复逻辑视图双击打开 pi）
 - **tools**：升级子模块至 v0.4.0（分支流自动补记）

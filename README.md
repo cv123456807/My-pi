@@ -17,8 +17,10 @@
 # 逻辑视图 / 历史列表（启动任一 pi 会话会自动拉起）
 node tools/session-viewer/viewer.mjs     # http://127.0.0.1:7788
 
-# 回归测试（结果卡解析 + 图结构自愈）
+# 桌面 D:\桌面\Pi.lnk = 只打开前端（wscript pi-front.vbs）；要开 pi 会话用前端「＋ 新建会话」
+# 回归测试（结果卡解析 + 图结构自愈 + 卡片/双击）
 node --test "tools/session-graph/test/*.test.mjs"
+node tools/session-viewer/test/ui-card-dblclick.mjs 7788   # 需 Edge/Chrome
 ```
 
 ## 约定
