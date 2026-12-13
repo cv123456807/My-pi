@@ -25,3 +25,21 @@ node --test "tools/session-graph/test/*.test.mjs"
 
 - 运行时数据（会话 JSONL、标签、图）在 `~/.pi/agent/` 下，不进仓库。
 - `tools/` 有自己的历史：改动先在那里提交，再回这里更新子模块指针。
+
+## 版本与更新日志
+
+两个仓库都装了自动更新日志钩子（`core.hooksPath` 指向 `tools/scripts/git/hooks`）：
+
+- 提交信息必须是 Conventional Commits（`feat: / fix: / docs: ...`），否则 `commit-msg` 直接拒绝；
+- 提交成功后 `post-commit` 自动写 `CHANGELOG.md`、按 semver 更新 `VERSION`，并把两者 amend 进同一个提交；
+- 每个仓库根目录看 `VERSION` 与 `CHANGELOG.md` 即可知道当前版本与历史变更。
+
+安装 / 迁移到新机器：
+
+```bash
+node tools/scripts/git/install.mjs          # tools + 本工作区
+node tools/scripts/git/install.mjs --global # 可选：本机所有新仓库默认启用
+node tools/scripts/git/install.mjs --status
+```
+
+查看：`node tools/scripts/git/changelog.mjs show`
