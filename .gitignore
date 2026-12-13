@@ -1,0 +1,20 @@
+# 依赖
+node_modules/
+package-lock.json
+
+# 日志 / 临时
+*.log
+.tmp*
+tmp/
+temp/
+
+# 编辑器 / 系统
+*.bak
+*.orig
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# tools/ 是独立仓库：由 git submodule 记录精确提交，不在本仓库重复存文件
+# 说明：运行时数据在 ~/.pi/agent（会话 JSONL、标签、图），不属于项目目录

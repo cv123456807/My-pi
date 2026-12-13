@@ -1,0 +1,10 @@
+Source: https://github.com/anthropics/skills
+Path:   skills/pptx
+Commit: 6e83444ffacecd38b93d1be8381967de84a427f6
+Commit date: 2026-12-01 15:11:23 -0800
+Commit subject: Update claude-api skill: Claude Fable 5.2, API version 2026-10-21, and new guides (#2327)
+Fetched: via git sparse-checkout (blobless partial clone), 58 files, unmodified
+Installed to: .pi/skills/pptx
+
+Note: dependencies were NOT installed. See SKILL.md "Dependencies" section
+(pptxgenjs / python-pptx / Pillow / defusedxml / lxml / LibreOffice / pdftoppm).
