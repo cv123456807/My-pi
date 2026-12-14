@@ -2597,14 +2597,17 @@ const server = createServer(async (req, res) => {
         }
       }
       // 根节点的 pi 会话刚创建、还没写第一条消息时没有文件：用同一个 session-id 拉起/恢复
+      // 注意：这里必须用 `--session <id>`（按 id 打开已有会话），不能用 `--session-id`
+      // —— `--session-id` 是「有就打开、没有就新建」，定位不到文件时会拿同一个 id 再新建一个
+      // 会话文件，界面上就多出一个「相同的副本会话」。宁可 pi 报找不到，也不要静默造副本。
       if (!file && payload.sessionId) {
         const ok = process.env.PI_GRAPH_DRY === "1"
           ? true
-          : await newTerminal(cwd || os.homedir(), PI_BIN, ["--session-id", sid, "--model", SPAWN_MODEL], { title });
-        if (ok) { trackTerminal(sid, title); focusTerminal(title, { waitMs: 9000 }); } // with --session-id 首次落盘比较慢，多等一会
+          : await newTerminal(cwd || os.homedir(), PI_BIN, ["--session", sid], { title });
+        if (ok) { trackTerminal(sid, title); focusTerminal(title, { waitMs: 9000 }); } // 自动认领这份会话的 pi 进程（新窗口标题已被改写，靠 pid 扫回来）
         return send(res, ok ? 200 : 500, {
           ok, file: null, sessionId: sid, bin: PI_BIN,
-          error: ok ? undefined : "终端窗口没能启动（wt / cmd 都失败）",
+          error: ok ? undefined : "终端窗口没能启动（wt / cmd 都失败；若提示找不到会话，说明它还没落盘）",
         });
       }
       if (!file) return send(res, 400, { ok: false, error: "找不到会话文件（可能还没落盘）" });

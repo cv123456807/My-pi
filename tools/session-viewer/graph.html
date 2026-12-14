@@ -1039,7 +1039,7 @@ function renderInspector() {
       ${n.status === "queued" ? `<button data-act="startNow" class="primary">立即启动</button>` : ""}
       ${n.running ? `<button data-act="markDone" class="primary">标记完成</button>` : ""}
       ${n.pending || n.status === "failed" ? `<button data-act="respawn" class="primary">重新启动</button>` : ""}
-      ${n.file ? `<button data-act="open" class="primary">在 pi 中打开</button><button data-act="fork">打开副本</button>` : ""}
+      ${n.file ? `<button data-act="talk" class="primary">查看完整对话</button><button data-act="open">在 pi 中打开</button><button data-act="fork">打开副本</button>` : ""}
       ${n.file ? `<button data-act="tag">更新标签</button>` : ""}
       <button data-act="add">＋ 子会话</button>
       <button data-act="deleteNode" class="danger" title="删除这张任务卡，并把它对应的 pi 会话移入回收站">删除任务卡</button>
@@ -1180,10 +1180,34 @@ function resolveRootNode() {
   };
 }
 
-/* 双击一个方块 = 打开它对应的 pi 会话；双击根节点 = 打开/创建根节点自己的 pi 会话 */
+/*
+ * 双击方块 = 把这条会话的完整对话只读地暴露出来。
+ * 绝不在这里拉 pi：再拉一个 pi 只会多出一个副本会话，还会和原 pi 抢写同一个 JSONL。
+ */
+async function showTalk(n) {
+  const file = (n && n.file) || "";
+  if (!file) {
+    return toast(n && n.sessionId
+      ? "这个会话还没落盘（在 pi 里发第一条消息后再双击）"
+      : "这个方块还没关联会话");
+  }
+  try {
+    const j = await (await fetch("/api/viewer/show", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ file, focus: true }),
+    })).json();
+    if (j && j.delivered) return toast("已把完整对话显示在历史窗口");
+  } catch {}
+  const w = window.open("/?win=1#" + encodeURIComponent(file), "pi-viewer", "width=1120,height=880");
+  if (w) { try { w.focus(); } catch {} return toast("已在新窗口显示完整对话"); }
+  return toast("窗口被拦截，再双击一次");
+}
+
+/* 双击一个方块：有会话文件就只读展示对话；根节点打开自己的 pi 会话 */
 function openNode(id) {
   const n = state.graph?.nodes?.[id];
   if (!n) return;
+  if (n.file) return showTalk(n);
   if (n.kind === "hub") return openRootSession();
   if (n.kind === "note") {
     // 空节点：双击 = 给它建一个自己的 pi 会话（升级成会话方块）；已经升级过就直接打开/聚焦
@@ -1826,6 +1850,7 @@ $("#side").addEventListener("click", async (e) => {
       toast("任务卡已保存并同步到子 pi 的任务卡文件");
       return;
     }
+    if (act === "talk") { await showTalk(n); return; }
     if (act === "open") { await openSession(n); return; }
     if (act === "fork") { await openSession(n, "fork"); return; }
     if (act === "startNow") {
@@ -1968,7 +1993,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "f") fit();
   else if (e.key === "l") { autoLayout(true); setTimeout(fit, 30); }
   else if (e.key === "n") openModal(state.sel || "hub");
-  else if (e.key === "Enter") { const n = state.graph.nodes[state.sel]; if (n && n.kind !== "hub") openSession(n); }
+  else if (e.key === "Enter") { const n = state.graph.nodes[state.sel]; if (n && n.kind !== "hub") (n.file ? showTalk(n) : openSession(n)); }
 });
 
 /* ==================== 启动 ==================== */
