@@ -1251,6 +1251,7 @@ async function openSession(n, mode = "resume") {
       file: file || undefined,
       sessionId: file ? undefined : sessionId,
       cwd: state.graph?.cwd || "",
+      title: n.title || "",
       mode,
     });
     // 已经开着就不重复开：只把窗口调到最前（同一个会话两个 pi 会抢着写同一个 JSONL）

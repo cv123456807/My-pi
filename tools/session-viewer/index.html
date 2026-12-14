@@ -793,7 +793,7 @@ async function launch(mode, target) {
   try {
     const r = await fetch("/api/open", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ file: t.file, mode, cwd: t.cwd }),
+      body: JSON.stringify({ file: t.file, mode, cwd: t.cwd, title: t.title || "" }),
     });
     const j = await r.json();
     btn.textContent = j.alreadyOpen

@@ -1191,7 +1191,7 @@ async function startNode(graphId, nodeId, { force = false, focus = false, simple
   const args = spawnArgs(plan.sid, plan.cardPath, { simple: plan.simple });
   const cmdline = [PI_BIN, ...args].map((a) => (a.includes(" ") ? JSON.stringify(a) : a)).join(" ");
   // 子 pi 可能一次拉多个（并发上限 4）：只给窗口起名，不抢前台（抢了也是一片乱闪）
-  const title = sessionWinTitle(plan.sid);
+  const title = winTitleOf(plan.sid, plan.title);
   let ok = false;
   if (process.env.PI_GRAPH_DRY === "1") ok = true;
   else ok = await newTerminal(plan.dir, PI_BIN, args, { title });
@@ -1414,6 +1414,18 @@ function focusTerminal(title, extra = {}) {
  * 都给窗口起同一套标题 —— `pi · 会话 <sid8>`；已开着的就只把那个窗口调到最前。
  */
 const sessionWinTitle = (sid) => `pi · 会话 ${String(sid || "").slice(0, 8)}`;
+/** 窗口标题就用任务卡标题（找不到标题才回落到 `pi · 会话 <sid8>`） */
+const winTitleOf = (sid, cardTitle) => {
+  const t = String(cardTitle || "").replace(/\s+/g, " ").trim();
+  return t ? `pi · ${t.slice(0, 60)}` : sessionWinTitle(sid);
+};
+/** 会话对应的任务卡标题（图节点标题，读不到就空） */
+async function cardTitleOf(sid) {
+  try {
+    const hit = findGraphBySession(await loadGraphs(), String(sid || ""));
+    return (hit && (hit.node?.title || hit.graph?.rootTitle)) || "";
+  } catch { return ""; }
+}
 // 旧版本的子会话窗口叫「pi · 子会话 <sid8>」：升级后也能认出来，不会因为改了名又开一个
 const legacyWinTitles = (sid) => (sid ? [`pi · 子会话 ${String(sid).slice(0, 8)}`] : []);
 const termWindows = new Map();   // sid -> 我们拉起的终端窗口标题（探测不到就删，下次双击照常新开）
@@ -1442,7 +1454,8 @@ async function maybeOpen(sid) {
  */
 async function focusOpenTerminal(sid) {
   const rec = (await loadTerms()).terms[String(sid || "")];
-  const titles = [...new Set([rec?.title, termWindows.get(String(sid)), sessionWinTitle(sid), ...legacyWinTitles(sid)].filter(Boolean))];
+  // 标题也用任务卡标题：识别已开的窗口既靠登记表，也靠这个标题
+  const titles = [...new Set([rec?.title, termWindows.get(String(sid)), winTitleOf(sid, await cardTitleOf(sid)), sessionWinTitle(sid), ...legacyWinTitles(sid)].filter(Boolean))];
   if (!titles.length) return null;
   const hits = await Promise.all(titles.map((title) =>
     activateWindow({ title, waitMs: 0, key: "probe:" + title })
@@ -2054,7 +2067,7 @@ const server = createServer(async (req, res) => {
           ]).catch(() => {});
         } else {
           const args = spawnArgs(planned.sid, "", { simple: true });
-          const title = sessionWinTitle(planned.sid);
+          const title = winTitleOf(planned.sid, planned.title);
           ok = process.env.PI_GRAPH_DRY === "1" ? true : await newTerminal(planned.dir, PI_BIN, args, { title });
           if (ok) trackTerminal(planned.sid, title);
           if (ok) focusTerminal(title);   // 用户双击 = 创建它自己的 pi 会话：窗口要到前台
@@ -2592,7 +2605,9 @@ const server = createServer(async (req, res) => {
       const mode = payload.mode === "fork" ? "fork" : "resume";
       const sid = sessionIdOf(file || "") || String(payload.sessionId || "");
       const shortId = String(sid || "").slice(0, 8);
-      const title = `pi · ${mode === "fork" ? "副本" : "会话"}${shortId ? " " + shortId : ""}`;
+      const title = mode === "fork"
+        ? `pi · 副本 · ${(String(payload.title || "").trim() || shortId || "会话").slice(0, 56)}`
+        : winTitleOf(sid, payload.title);
       // 已经开着就不重复开：只把那个窗口调到最前（双击方块是要“看见它”，不是再开一个 pi）
       if (mode === "resume" && sid) {
         const ex = await existingTerminal(sid);
