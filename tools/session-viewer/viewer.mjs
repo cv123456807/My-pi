@@ -803,11 +803,12 @@ async function enrichGraph(graph, { peek = false, metas: metasIn = null } = {}) 
     n.childSummary = childResultSummary(graph, n.id, nodes);
   }
 
-  // ---------- 空节点汇总（0 token，确定性） ----------
+  // 空节点汇总（0 token，确定性）
   // 没有自己的 pi 会话（如初始根节点 / 还没落盘的节点）：标题与标签都从「直接子节点」推导。
   // 有自己的 pi 会话：标题 = 原标题 + 标签日志（session-tagger/tasktitle），标签 = 原标签组 + 标签日志。
+  // 子节点含空节点（allChildren）：空节点自己的标题/标签就是根节点同一套算出来的，空白的自然 0 权重。
   const deriveFromChildren = (nodeId) => {
-    const kids = directChildren(graph, nodeId).map((k) => nodes[k.id]).filter(Boolean);
+    const kids = allChildren(graph, nodeId).map((k) => nodes[k.id]).filter(Boolean);
     return {
       titles: kids.map((k) => k.title).filter(Boolean),
       title: summarizeTitles(kids.map((k) => k.title)),

@@ -157,13 +157,23 @@ export function rootOwnSession(graph) {
   };
 }
 
-/** 根节点的直接子节点（会话 a 与后来创建的根级子节点都在这里，同级） */
+/** 空节点是否「有内容」：任务卡 / 手填标题 / 自己的 pi 会话 / 会话文件任一有值 */
+const hasBody = (n) =>
+  !!String(n?.brief || "").trim() || !!String(n?.title || "").trim() || !!n?.sessionId || !!n?.file;
+
+/**
+ * 根节点的直接子节点（会话 a 与后来创建的根级子节点都在这里，同级）。
+ * 有内容的空节点（note）也算根子节点：它的标题/标签套用根节点同一套算法，
+ * 空白空节点则天然 0 权重（标题被 usableTitle 过滤、标签被 unionTagGroups 的 minWeight 过滤）。
+ * 注意：只用于「展示口径」（标题/标签/计数/卡片模式）；spawn、排队等调度口径用 directChildren。
+ */
 export function rootChildNodes(graph) {
   const out = [];
   for (const e of graph?.edges || []) {
     if (e.from !== "hub") continue;
     const n = graph.nodes?.[e.to];
-    if (n && n.kind === "session") out.push(n);
+    if (!n) continue;
+    if (n.kind === "session" || (n.kind === "note" && hasBody(n))) out.push(n);
   }
   return out;
 }
@@ -543,7 +553,8 @@ export function allChildren(graph, nodeId = "hub") {
  */
 export function aggregateGraphTags(graph, tagsByNode, opts = {}) {
   const lists = [];
-  const nodes = opts.parentId ? directChildren(graph, opts.parentId) : Object.values(graph.nodes || {}).filter((n) => n.kind !== "hub");
+  // 两种口径都含空节点：空节点的标题/标签本身就是从它的子节点推导的，聚合时必须一起进并集
+  const nodes = opts.parentId ? allChildren(graph, opts.parentId) : Object.values(graph.nodes || {}).filter((n) => n.kind !== "hub");
   for (const node of nodes) lists.push(tagsByNode[node.id] || []);
   return unionTagGroups(lists);
 }
