@@ -66,6 +66,9 @@
   .del:hover{background:#6b2f31}
   .del.confirm{background:#84343a;color:#fff}
   .live{width:6px;height:6px;border-radius:50%;background:var(--green);flex:0 0 auto}
+  /* 任务标题正在后台重组（一次模型调用，几秒）：脉冲小点，别让人以为卡片没反应 */
+  .tpend{width:5px;height:5px;border-radius:50%;background:#e8b339;flex:0 0 auto;animation:tpulse 1.1s ease-in-out infinite}
+  @keyframes tpulse{0%,100%{opacity:.2}50%{opacity:1}}
   .folder{padding:5px 12px;font-size:10.5px;color:#5f666c;background:#11141a;border-bottom:1px solid #20252c;position:sticky;top:0}
 
   .tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px;padding-right:26px}
@@ -299,6 +302,7 @@ function itemHtml(s, mini) {
   const g = s.graph || null;
   const pseudo = !!s.synthetic || String(s.file || "").startsWith("graph:");
   const title = (g && g.title) || s.name || s.title;
+  const tpend = !!(g && g.titlePending);
   const tags = (g && g.tags && g.tags.length ? g.tags : s.tags) || [];
   const brief = ((g && (g.brief || g.summary)) || s.brief || "").replace(/^负责\s*/, "");
   const preview = (g && g.summary) || s.preview || "";
@@ -318,7 +322,7 @@ function itemHtml(s, mini) {
   return `<div class="row" data-row="${esc(s.file)}">
     <button class="del" data-del="${esc(s.file)}">删除</button>
     <div class="item${mini ? " mini" : ""}${sel === s.file ? " sel" : ""}" data-f="${esc(s.file)}">
-      <div class="t">${live}<span class="txt">${hl(title)}</span></div>
+      <div class="t">${live}<span class="txt">${hl(title)}</span>${tpend ? `<i class="tpend" title="任务标题重组中（后台一次模型调用，约几秒）"></i>` : ""}</div>
       <div class="p${isTask ? " task" : brief ? " brief" : ""}">${isTask ? (stage ? `<span class="st">〔${esc(stage)}〕</span>` : "") + hl(now) : hl(brief || preview)}</div>
       <div class="m"><span>${s.users || 0} 轮</span><span>${ago(s.lastAt)}</span><span>${((s.size || 0) / 1024) | 0}K</span>${gdot}</div>
       ${tagHtml}
@@ -456,6 +460,16 @@ function setImportance(file, level) {
 // 注意：绝不能叫 open —— 全局函数声明会直接顶掉浏览器的 window.open，
 // 逻辑视图窗口没开着时 popGraph() 就开不出窗口（双击卡片显示“读取失败”）。
 async function openChat(file, fromBack, base) {
+  // 合成卡（file = "graph:<id>"）不是 pi 会话文件：按 file 去读会话会 400，界面只能显示“读取失败”。
+  //   子节点模式：卡片目标就是一个真实会话 a，直接转交给 a 的文件（递归一次）。
+  //   根节点模式 / 拿不到目标：退回根节点概览，不去拉不存在的 pi 会话。
+  if (String(file).startsWith("graph:")) {
+    const meta = all.find((s) => s.file === file) || {};
+    const gm = meta.graph || null;
+    const target = (gm && gm.mode !== "root" && gm.targetFile) || "";
+    if (target && all.some((s) => s.file === target)) return openChat(target, fromBack, base);
+    return openRootView(file, gm || { mode: "root" }, meta, fromBack);
+  }
   if (!fromBack) navTo({ type: "chat", file }, base);
   viewMode = "chat";
   // 只有卡片默认展示面才把左侧选中项换成自己；从子节点行进内容页时保持那张卡高亮
@@ -1024,7 +1038,7 @@ async function load() {
     // 服务重启后 SSE 会自动重连：重连成功就重新拉一次数据（不用手动刷新）
     let esFirst = true;
     es.onopen = () => { if (esFirst) { esFirst = false; return; } load(); };
-    es.onmessage = () => { clearTimeout(loadTimer); loadTimer = setTimeout(async () => { await load(); if (tab === "group") loadGroups(true); }, 600); };
+    es.onmessage = () => { clearTimeout(loadTimer); loadTimer = setTimeout(async () => { await load(); if (tab === "group") loadGroups(true); }, 200); };
     es.addEventListener("window", (e) => {
       try { graphWindowAlive = !!JSON.parse(e.data).alive; } catch {}
     });

@@ -1,5 +1,9 @@
 ﻿<#
-  把一个已经存在的窗口从「被遮挡 / 最小化」拉到「完全显示 + 前台」。
+  把一个已经存在的窗口从「被遮挡 / 最小化 / 被隐藏」拉到「完全显示 + 前台」。
+
+  注意「被隐藏」：Edge 的 --app 窗口有时是 ShowWindow(SW_HIDE) 状态（IsWindowVisible=false、
+  进程还在、它的 SSE 还连着），这时页面的存活探测还以为窗口开着。按 -Title 匹配时不能把这类
+  窗口滤掉，否则会误报 not-found，调用方静默无操作。
 
   为什么需要它：浏览器里的 window.focus() 是**页面级**的，跨窗口、且不是用户手势触发时
   （比如服务端 SSE 通知逻辑视图切图）浏览器会直接丢掉；os 级窗口还压在其他窗口下面。
@@ -90,14 +94,17 @@ function Get-Windows {
   $cb = [PiFocus.Native+EnumProc] {
     param([IntPtr] $h, [IntPtr] $l)
     try {
-      if (-not [PiFocus.Native]::IsWindowVisible($h)) { return $true }
+      # 故意不筛 IsWindowVisible：隐藏窗口也要能按标题认出来（见文件头注释），可见性记为 Vis
       $len = [PiFocus.Native]::GetWindowTextLengthW($h)
       if ($len -le 0) { return $true }
       $sb = New-Object System.Text.StringBuilder ($len + 2)
       [void][PiFocus.Native]::GetWindowTextW($h, $sb, $sb.Capacity)
       $procId = [uint32] 0
       [void][PiFocus.Native]::GetWindowThreadProcessId($h, [ref] $procId)
-      [void]$list.Add([pscustomobject]@{ H = $h; Pid = [int] $procId; Title = $sb.ToString() })
+      [void]$list.Add([pscustomobject]@{
+          H = $h; Pid = [int] $procId; Title = $sb.ToString()
+          Vis = [bool] [PiFocus.Native]::IsWindowVisible($h)
+        })
     } catch {}
     return $true
   }
@@ -114,6 +121,11 @@ function Start-Time($procId) {
 }
 
 function Activate($h) {
+  if (-not [PiFocus.Native]::IsWindowVisible($h)) {
+    # 隐藏窗口：SW_RESTORE 对它无效，必须先 SW_SHOW
+    [void][PiFocus.Native]::ShowWindowAsync($h, 5)
+    Start-Sleep -Milliseconds 60
+  }
   if ([PiFocus.Native]::IsIconic($h)) {
     [void][PiFocus.Native]::ShowWindowAsync($h, 9)   # SW_RESTORE：最小化 -> 正常显示
     Start-Sleep -Milliseconds 80
@@ -164,6 +176,8 @@ $via = ""
 while ($true) {
   $wins = Get-Windows
   if ($Title) { $wins = @($wins | Where-Object { $_.Title.IndexOf($Title, [StringComparison]::OrdinalIgnoreCase) -ge 0 }) }
+  # 只按进程名找人（终端兜底）时不认隐藏窗口：conhost 之类会有一堆隐形壳窗口
+  if (-not $Title) { $wins = @($wins | Where-Object { $_.Vis }) }
   if ($procs.Count -gt 0) {
     $wins = @($wins | Where-Object {
         $n = ""
@@ -172,8 +186,9 @@ while ($true) {
       })
   }
   if ($wins.Count -gt 0) {
-    # 同标题多扇窗：先挑“没最小化”的（用户看得到的那扇），再挑进程启动时间最新的（刚拉起的）
-    $pool = @($wins | Where-Object { -not [PiFocus.Native]::IsIconic($_.H) })
+    # 同标题多扇窗：先挑“看得见且没最小化”的（用户真正在用的那扇），再让进程启动时间最新的（刚拉起的）胜出
+    $pool = @($wins | Where-Object { $_.Vis -and -not [PiFocus.Native]::IsIconic($_.H) })
+    if ($pool.Count -eq 0) { $pool = @($wins | Where-Object { -not [PiFocus.Native]::IsIconic($_.H) }) }
     if ($pool.Count -eq 0) { $pool = @($wins) }
     $best = $null
     $bestStart = [datetime]::MinValue

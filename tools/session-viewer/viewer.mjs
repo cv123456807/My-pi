@@ -181,7 +181,7 @@ async function rootCards(metas) {
   let gStat = null;
   try { gStat = await stat(GRAPHS_FILE); } catch {}
   const key = gStat ? `${gStat.mtimeMs}:${gStat.size}` : "none";
-  if (cardCache.key === key && cardCache.data && Date.now() - cardCache.at < 4000) return cardCache.data;
+  if (cardCache.key === key && cardCache.data && Date.now() - cardCache.at < 1000) return cardCache.data;
 
   const bySid = new Map(metas.map((m) => [m.id, m]));
   const bySession = new Map();
@@ -234,11 +234,14 @@ async function rootCards(metas) {
     // 否则卡片会显示会话原始标题，跟图里那块写成两句话。
     let rootTitle = "";
     let nodeTitle = "";
+    let titlePending = false;
     try {
       const view = await enrichCached(g, { peek: true, metas });
       rootTitle = String(view.rootTitle || "").trim();
       const targetId = mode === "child" ? direct[0]?.id : null;
       nodeTitle = String((targetId && view.nodes?.[targetId]?.title) || "").trim();
+      // 标题正在后台重组（一次模型调用）：前端卡片上点亮一个小点，别让人以为没反应
+      titlePending = !!(targetId ? view.nodes?.[targetId]?.titlePending : view.nodes?.hub?.titlePending);
     } catch (e) { console.error("[card-title]", g.id, e.message); }
 
     const title = mode === "child"
@@ -271,6 +274,7 @@ async function rootCards(metas) {
         ? { sessionId: rootSid, file: rootFile, title: rootMeta?.name || rootMeta?.title || tag.title || "根 pi 会话" }
         : null,
       title,
+      titlePending: titlePending || !!task.pending,
       derivedTitle: mode === "root" ? derivedRootTitle : "",
       tags,
       ownTags: tag.tags || [],
@@ -1655,8 +1659,11 @@ async function resolveNodeFile(graphId, nodeId) {
 // ---------- HTTP ----------
 const clients = new Set();
 const graphClients = new Set(); // 逻辑视图窗口的 SSE 连接：有连接就代表窗口还活着
-// 任务卡标题在后台重组完成：让开着的前端 1 秒内刷新（不用等 4 秒轮询）
+// 任务卡标题在后台重组完成：让开着的前端 / 逻辑视图 1 秒内刷新（不用等 4 秒轮询）
 onTaskTitleUpdate(() => {
+  for (const c of clients) {
+    try { c.write("data: change\n\n"); } catch {}
+  }
   for (const c of graphClients) {
     try { c.write("data: change\n\n"); } catch {}
   }
@@ -1813,10 +1820,15 @@ const server = createServer(async (req, res) => {
       for (const c of clients) {
         try { c.write(msg); delivered++; } catch {}
       }
-    // 只有“用户点了什么”才抢前台（focus:true）：扩展在 pi 启动时也会调 view，
-    // 那一下不能把历史窗口盖到刚拉起的终端上面
-    if (delivered && payload.focus === true) activateWindow({ title: VIEWER_WIN_TITLE, waitMs: 600, key: "viewer" }).catch(() => {});
-      return send(res, 200, { ok: true, delivered });
+      // 只有“用户点了什么”才抢前台（focus:true）：扩展在 pi 启动时也会调 view，
+      // 那一下不能把历史窗口盖到刚拉起的终端上面
+      // 结果要回给调用方：page 连着 SSE 不等于窗口看得见（Edge 的 --app 窗口可能是隐藏态），
+      // 聚焦失败时开窗器必须补开一扇窗，不能报个 ok 就收工。
+      let focus = null;
+      if (delivered && payload.focus === true) {
+        focus = await activateWindow({ title: VIEWER_WIN_TITLE, waitMs: 600, key: "viewer" }).catch(() => null);
+      }
+      return send(res, 200, { ok: true, delivered, focus });
     }
 
     // 开窗租约：多个 pi 同时启动时只允许一个去开窗
@@ -2773,13 +2785,23 @@ const server = createServer(async (req, res) => {
 });
 
 let timer = null;
+const bumpAll = () => {
+  for (const c of clients) { try { c.write("data: change\n\n"); } catch {} }
+  for (const c of graphClients) { try { c.write("data: change\n\n"); } catch {} }
+};
 try {
   watch(SESSIONS, { recursive: true }, () => {
     clearTimeout(timer);
-    timer = setTimeout(() => {
-      for (const c of clients) { try { c.write("data: change\n\n"); } catch {} }
-      for (const c of graphClients) { try { c.write("data: change\n\n"); } catch {} }
-    }, 400);
+    timer = setTimeout(bumpAll, 150);
+  });
+} catch {}
+
+// 标题/图数据不在 SESSIONS 下：titles.json（任务卡标题重组、手改）和 graphs.json 只有这里看得到。
+// 不监听的话前端历史列表要等到下次会话文件变动才刷新，标题就一直停在旧值（逻辑视图有 4s 轮询所以看不出来）。
+try {
+  watch(path.dirname(GRAPHS_FILE), () => {
+    clearTimeout(timer);
+    timer = setTimeout(bumpAll, 150);
   });
 } catch {}
 

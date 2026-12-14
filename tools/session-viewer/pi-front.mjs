@@ -116,7 +116,16 @@ async function ensureWindow() {
   if (!WINDOW) { openBrowser(BASE); return; }
   for (let i = 0; i < 25; i++) {
     const st = await api("/api/viewer/window");
-    if (st?.alive) { await api("/api/viewer/show", { focus: true }); return "focus"; }
+    if (st?.alive) {
+      const r = await api("/api/viewer/show", { focus: true });
+      // 页面连着 SSE ≠ 窗口看得见：Edge 的 --app 窗口可能是隐藏态（IsWindowVisible=false），
+      // 这时 focus 会返回 not-found。聚焦没成功就补开一扇窗，否则点快捷方式等于什么都没发生。
+      const f = r?.focus || null;
+      if (r?.delivered > 0 && (!f || f.ok !== false || f.reason === "debounced")) return "focus";
+      log(`focus 未生效（${f?.reason || (r ? "no-focus" : "no-response")}），改为新开窗口`);
+      openAppWindow(VIEWER_URL);
+      return "open-hidden";
+    }
     const lease = await api("/api/viewer/window/lease", {});
     if (lease?.alive) { await api("/api/viewer/show", { focus: true }); return "focus"; }
     if (lease?.open) { openAppWindow(VIEWER_URL); return "open"; }
