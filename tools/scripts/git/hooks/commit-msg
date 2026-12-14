@@ -1,0 +1,8 @@
+#!/bin/sh
+# 校验提交信息（Conventional Commits）。由 tools/scripts/git/install.mjs 安装。
+DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+if command -v node >/dev/null 2>&1; then
+  exec node "$DIR/../changelog.mjs" commit-msg "$1"
+fi
+# node 不在 PATH：放行，避免挡死提交（install.mjs 会提示）
+exit 0

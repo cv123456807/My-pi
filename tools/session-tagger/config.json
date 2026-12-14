@@ -1,0 +1,55 @@
+{
+  "$schema": "./docs/config.schema.md",
+  "version": 1,
+  "model": {
+    "provider": "deepseek",
+    "id": "deepseek-flash"
+  },
+  "sampling": {
+    "_comment": "只取每轮的『开头 + 结尾』片段，不读全文。这是本系统省 token 的核心。",
+    "userChars": 110,
+    "assistantHeadChars": 100,
+    "assistantTailChars": 100,
+    "maxTurnsPerUpdate": 8,
+    "maxTotalChars": 1600,
+    "maxTurnsPerTurnUpdate": 3
+  },
+  "tags": {
+    "_comment": "weight 衰减保证标签跟随最近话题，max 控制 UI 长度，minWeight 过滤噪声。",
+    "max": 8,
+    "decay": 0.9,
+    "minWeight": 0.15,
+    "maxCharsPerTag": 16
+  },
+  "llm": {
+    "maxTokens": 700,
+    "temperature": 0.2,
+    "timeoutMs": 20000,
+    "retries": 1
+  },
+  "fallback": {
+    "_comment": "模型不可用时用本地关键词兜底，保证系统永远有产出。",
+    "enabled": true,
+    "maxTags": 5
+  },
+  "realtime": {
+    "_comment": "每轮问答结束后实时更新：小轮次先攒着，攒够或用时够久再调模型",
+    "minCharsToCall": 60,
+    "coveredSkip": true,
+    "coveredThreshold": 0.5
+  },
+  "fast": {
+    "_comment": "快通道：用户提交即写意图+阶段，纯规则 0 token。它只写 now/stage/timeline[intent]，不碰标签。",
+    "enabled": true,
+    "minChars": 8,
+    "intentChars": 40,
+    "debounceMs": 400
+  },
+  "stage": {
+    "_comment": "慢通道只允许推进阶段（探索→定位→实施→验证→收尾，返工随时进），不回退。flagOnRework 时未达成意图会留 [!] 痕。",
+    "enabled": true,
+    "maxTimeline": 80,
+    "flagOnRework": true,
+    "titleFromFirstIntent": true
+  }
+}

@@ -7,6 +7,7 @@
 
 ### 🔧 杂项
 
+- tools 并入主仓库（去 submodule），重写 README 作为 GitHub 首页说明
 - **submodule**：tools v0.6.1（修正卡片摘要「负责 负责」重复前缀）
 - **submodule**：tools v0.6.0（历史卡片=逻辑视图根节点 / 双击开根图 / Pi.lnk 开前端）
 - **submodule**：tools v0.4.2（修终端窗口被隐藏创建导致看不到 pi）

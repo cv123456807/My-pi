@@ -1,0 +1,22 @@
+# 依赖与运行时产物
+node_modules/
+package-lock.json
+
+# 临时文件 / 日志
+*.log
+.tmp*
+tmp/
+temp/
+
+# 编辑器备份
+*.bak
+*.orig
+*.swp
+
+# 系统文件
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 说明：真实运行数据在 ~/.pi/agent 下（session-tags / session-graph / session-trash），
+# 不在本目录，因此不要在这里忽略同名目录，否则会把源码一起忽略掉。

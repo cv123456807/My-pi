@@ -1,0 +1,1042 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>pi · 会话历史</title>
+<style>
+  :root{
+    /* 取自 pi 内置 dark 主题（okhsl -> hex） */
+    --text:#dfe0e1; --muted:#9ea4a8; --dim:#81888b;
+    --accent:#a799d2; --border:#68a7c7; --borderMuted:#798083;
+    --green:#6ab68d; --red:#e88082; --yellow:#ca9b32; --blue:#6faccc;
+    --userBg:#293a44; --selectedBg:#293a44; --searchBg:#4a3122;
+    --codeBg:#171a1f; --mdCode:#a799d2; --mdCodeBlock:#6ab68d;
+    --bg:#0f1216; --panel:#14171c; --panel2:#1a1e24; --line:#2a3038;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;display:flex;background:var(--bg);color:var(--text);
+       font:13px/1.65 "Cascadia Mono","Consolas","Menlo","DejaVu Sans Mono","Microsoft YaHei",monospace;}
+
+  /* ---------- 左栏 ---------- */
+  #side{width:360px;min-width:260px;display:flex;flex-direction:column;border-right:1px solid var(--line);background:var(--panel)}
+  #head{padding:10px 12px;border-bottom:1px solid var(--line)}
+  #head h1{margin:0 0 8px;font-size:11px;font-weight:600;color:var(--dim);letter-spacing:1.2px}
+  #btnNew{display:block;width:100%;padding:6px 9px;margin-bottom:7px;border-radius:4px;border:1px solid var(--border);
+          background:transparent;color:var(--border);font:inherit;font-size:12px;cursor:pointer;text-align:center}
+  #btnNew:hover{background:var(--selectedBg)}
+  #tabs{display:flex;gap:4px;margin-bottom:7px}
+  #tabs button{flex:1;padding:4px 0;font-size:11.5px;border-radius:4px;border:1px solid var(--line);
+               background:transparent;color:var(--dim);cursor:pointer;font-family:inherit}
+  #tabs button.on{background:var(--selectedBg);color:var(--text);border-color:var(--border)}
+  #q{width:100%;padding:6px 9px;border-radius:4px;border:1px solid var(--line);background:var(--panel2);color:var(--text);outline:none;font:inherit;font-size:12px}
+  #q:focus{border-color:var(--border)}
+  .hint{color:#5f666c;font-size:10px;margin-top:6px;letter-spacing:.2px}
+
+  #list{flex:1;overflow-y:auto;overflow-x:hidden}
+  .row{position:relative;overflow:hidden;border-bottom:1px solid #20252c}
+  .item{padding:8px 12px;cursor:pointer;position:relative;z-index:1;background:var(--panel);
+        transform:translateX(0);transition:transform .16s ease;touch-action:pan-y;user-select:none}
+  .item.dragging{transition:none}
+  .item.open{transform:translateX(-84px)}
+  .item:hover{background:var(--panel2)}
+  .item.sel{background:var(--selectedBg);box-shadow:inset 2px 0 0 var(--border)}
+  .item .t{display:flex;gap:6px;align-items:center;font-weight:600;font-size:12px}
+  .item .t .txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .item .p{color:var(--dim);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:1px}
+  .item .p.brief{color:#8fa2ad}
+  .item .p.brief::before{content:"负责 ";color:#5f6a72}
+  .item .p.task{color:#93c5d4}
+  .item .p.task .st{color:#5c7c88;margin-right:4px}
+  .item .m{color:#5f666c;font-size:10.5px;margin-top:2px;display:flex;gap:7px}
+  .gdot{color:#8fb3c4;border:1px solid #2b3a45;border-radius:3px;padding:0 3px;font-size:9.5px;line-height:13px}
+  .item .more{position:absolute;right:2px;bottom:2px;width:26px;height:20px;line-height:18px;text-align:center;
+              color:#6b7382;font-size:15px;border-radius:4px;cursor:pointer;user-select:none;z-index:2}
+  .item .more:hover{background:#333a44;color:var(--text)}
+  /* 重要性标记：默认不显示，悬停时露出很淡的入口，选中后才常显 */
+  .item .imp{position:absolute;right:2px;top:2px;width:22px;height:18px;line-height:16px;text-align:center;
+             font-size:12px;border-radius:4px;cursor:pointer;user-select:none;z-index:2;opacity:0;transition:opacity .12s}
+  .item:hover .imp{opacity:.35}
+  .item .imp:hover{opacity:1;background:#333a44}
+  .item .imp.set{opacity:1}
+  .item .imp.important{color:#e6b34a}
+  .item .imp.secondary{color:#8fb3c4}
+  .del{position:absolute;top:0;right:0;height:100%;width:84px;border:0;padding:0;background:#5b282a;
+       color:#f0a5a7;font:inherit;font-size:12px;cursor:pointer;display:flex;align-items:center;justify-content:center;letter-spacing:1px}
+  .del:hover{background:#6b2f31}
+  .del.confirm{background:#84343a;color:#fff}
+  .live{width:6px;height:6px;border-radius:50%;background:var(--green);flex:0 0 auto}
+  .folder{padding:5px 12px;font-size:10.5px;color:#5f666c;background:#11141a;border-bottom:1px solid #20252c;position:sticky;top:0}
+
+  .tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px;padding-right:26px}
+  .tag{font-size:10px;line-height:15px;padding:0 5px;border-radius:3px;background:#1e2a33;color:#8fb3c4;
+       border:1px solid #2b3a45;max-width:118px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .tag.hot{background:#243440;color:#c2dcea;border-color:#3d5666}
+
+  /* 大组卡片 */
+  .gcard{position:relative;margin:8px;padding:10px 12px 12px;border:1px solid var(--line);border-radius:6px;
+         background:var(--panel2);cursor:pointer}
+  .gcard:hover{border-color:#3d5666}
+  .gcard.sel{border-color:var(--border);box-shadow:inset 3px 0 0 var(--border)}
+  .gcard .glabel{font-weight:600;font-size:12.5px;display:block;padding-right:26px}
+  .gcard .gmeta{color:#6b7382;font-size:10.5px;margin-top:3px;display:block}
+  .gcard .gmore{position:absolute;right:6px;bottom:6px;width:24px;height:20px;line-height:18px;text-align:center;
+                color:#6b7382;font-size:15px;border-radius:4px;z-index:2}
+  .gcard .gmore:hover{background:#333a44;color:var(--text)}
+  .gsec{padding:8px 12px 5px;color:#5f666c;font-size:10.5px;letter-spacing:.5px;background:#11141a;
+        border-top:1px solid var(--line);border-bottom:1px solid #20252c}
+  .item.mini{padding:6px 12px 7px 20px}
+  .item.mini .t{font-weight:500;font-size:11.5px}
+  .item.mini .p,.item.mini .m,.item.mini .tags{display:none}
+  .item.mini .more{bottom:1px}
+
+  /* ---------- 右栏 ---------- */
+  #main{flex:1;display:flex;flex-direction:column;min-width:0}
+  #top{display:flex;align-items:center;gap:10px;padding:7px 14px;border-bottom:1px solid var(--line);background:var(--panel);white-space:nowrap;overflow:hidden}
+  #top .title{font-weight:600;overflow:hidden;text-overflow:ellipsis}
+  #top .meta{color:var(--dim);font-size:11.5px}
+  #back{width:26px;padding:3px 0;font-size:13px;line-height:1;border-radius:4px;border:1px solid var(--borderMuted);
+        background:transparent;color:var(--text);cursor:pointer;flex:0 0 auto}
+  #back:hover:not(:disabled){background:var(--selectedBg);border-color:var(--border)}
+  #back:disabled{opacity:.3;cursor:default}
+  .gkind{font-size:9.5px;letter-spacing:.5px;padding:0 5px;border-radius:3px;margin-left:6px;vertical-align:1px}
+  .gkind.daily{background:#22262f;color:#7d8595;border:1px solid #2f3540}
+  .gkind.auto{background:#2b2a1f;color:#c9a24a;border:1px solid #453f28}
+  .gkind.man{background:#3a2f1c;color:#e6b34a;border:1px solid #5a4626}
+  .gkind.sec{background:#1e2a33;color:#8fb3c4;border:1px solid #2b3a45}
+  button{font:inherit;font-size:11.5px;padding:4px 10px;border-radius:4px;border:1px solid var(--borderMuted);
+         background:transparent;color:var(--text);cursor:pointer;white-space:nowrap}
+  button:hover{background:var(--selectedBg);border-color:var(--border)}
+  button.primary{border-color:var(--border);color:var(--border)}
+  button:disabled{opacity:.45;cursor:default}
+
+  #view{flex:1;overflow-y:auto;font-size:var(--read,15px);line-height:1.9}
+  .turn{border-bottom:1px solid #20252c}
+  .u{background:var(--userBg);border-top:1px solid #33424e;border-bottom:1px solid #33424e;padding:13px 22px;white-space:pre-wrap;word-break:break-word}
+  .u .lbl{color:#8fa9b8;font-size:.72em;letter-spacing:1px;display:block;margin-bottom:3px}
+  .a{padding:14px 22px 18px;word-break:break-word}
+  .a .lbl{color:var(--dim);font-size:.72em;letter-spacing:1px;display:block;margin-bottom:6px}
+  .rootlist{margin-top:8px;border:1px solid #262a2e;border-radius:6px;overflow:hidden}
+  .rootrow{position:relative;display:flex;align-items:center;gap:9px;padding:9px 36px 9px 12px;border-bottom:1px solid #20252c;cursor:pointer}
+  .rootrow:last-child{border-bottom:0}
+  .rootrow:hover{background:#1a1f25}
+  .rootrow.sel{background:var(--selectedBg);box-shadow:inset 2px 0 0 var(--border)}
+  .rootrow .rk{flex:0 0 auto;font-size:.72em;color:#8fa9b8;border:1px solid #39424b;border-radius:4px;padding:0 5px}
+  .rootrow .rt{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .rootrow .rs{flex:0 0 auto;color:#5f666c;font-size:.8em}
+  .rootrow.disabled{opacity:.55;cursor:default}
+  /* 和左侧历史卡片的 ⋮ 同一个组件/样式，只是挂在子节点行右下角 */
+  .rootrow .more{position:absolute;right:4px;bottom:3px;width:26px;height:20px;line-height:18px;text-align:center;
+                 color:#6b7382;font-size:15px;border-radius:4px;cursor:pointer;user-select:none;z-index:2}
+  .rootrow .more:hover{background:#333a44;color:var(--text)}
+  .roothint{color:#5f666c;font-size:.78em;margin-top:6px}
+
+  .a p{margin:0 0 .7em}
+  .a h1,.a h2,.a h3,.a h4{color:var(--yellow);margin:1.1em 0 .5em;font-size:1.02em;font-weight:600}
+  .a h1{font-size:1.1em}
+  .a code{color:var(--mdCode);background:#1b1f26;padding:1px 5px;border-radius:3px;font-size:.88em}
+  .a pre{background:var(--codeBg);border-left:2px solid var(--borderMuted);border-radius:4px;padding:10px 14px;overflow-x:auto;margin:.6em 0}
+  .a pre code{color:var(--mdCodeBlock);background:none;padding:0;font-size:.9em;line-height:1.6}
+  .a strong{color:#fff;font-weight:600}
+  .a em{color:var(--muted)}
+  .a a{color:var(--blue);text-decoration:none;border-bottom:1px dotted var(--borderMuted)}
+  .a ul,.a ol{margin:.4em 0 .8em;padding-left:1.6em}
+  .a li::marker{color:var(--accent)}
+  .a blockquote{border-left:2px solid var(--borderMuted);margin:.5em 0;padding:2px 12px;color:var(--muted)}
+  .a hr{border:0;border-top:1px solid var(--line);margin:14px 0}
+  .a table{border-collapse:collapse;margin:.6em 0;font-size:.92em;display:block;overflow-x:auto}
+  .a th,.a td{border:1px solid var(--line);padding:5px 12px;text-align:left;vertical-align:top}
+  .a th{background:#1b1f26;color:var(--muted);font-weight:600}
+  .a tr:nth-child(2n) td{background:#12161b}
+
+  #foot{display:flex;gap:14px;align-items:center;padding:5px 14px;border-top:1px solid var(--line);
+        background:var(--panel);color:var(--dim);font-size:11.5px;white-space:nowrap;overflow:hidden}
+  #foot .sp{flex:1}
+  #foot b{color:var(--muted);font-weight:400}
+  .empty{color:var(--dim);text-align:center;margin-top:16vh;line-height:2}
+  mark{background:var(--searchBg);color:var(--text)}
+
+  #menu{position:fixed;z-index:50;background:var(--panel2);border:1px solid var(--line);border-radius:6px;
+        box-shadow:0 10px 28px #000a;padding:4px;min-width:124px}
+  #menu[hidden]{display:none}
+  .mi{padding:6px 10px;border-radius:4px;cursor:pointer;font-size:12px;white-space:nowrap}
+  .mi:hover{background:var(--selectedBg)}
+  .mi.dim{color:var(--dim)}
+  ::-webkit-scrollbar{width:10px;height:10px}
+  ::-webkit-scrollbar-thumb{background:#3a3f46;border-radius:5px}
+</style>
+</head>
+<body>
+<div id="side">
+  <div id="head">
+    <h1>PI · SESSIONS</h1>
+    <button id="btnNew" title="在新终端窗口里开一个新的 pi 会话">＋ 新建会话</button>
+    <div id="tabs">
+      <button data-tab="time" class="on">时间</button>
+      <button data-tab="group">分组</button>
+    </div>
+    <input id="q" placeholder="按标签相似度搜索…" autocomplete="off" />
+    <div class="hint">单击预览 · 双击打开根节点逻辑视图 · 左滑删除 · ⋮ 更多</div>
+    <label class="hint" style="display:flex;gap:5px;align-items:center;cursor:pointer;margin-top:4px">
+      <input type="checkbox" id="showChildren" style="margin:0" /> 显示子会话（默认隐藏）
+    </label>
+  </div>
+  <div id="list"><div class="empty">加载中…</div></div>
+</div>
+
+<div id="main">
+  <div id="top">
+    <button id="back" disabled title="返回上一页">←</button>
+    <span class="title" id="ttl">选择一个会话</span>
+    <span class="meta" id="ttm"></span>
+    <span class="sp"></span>
+    <button id="btnGraph" title="打开逻辑视图窗口（Σ 汇总 + 会话方块，已打开则复用）">逻辑视图</button>
+    <button id="fontMinus" title="缩小字号">A−</button>
+    <button id="fontPlus" title="放大字号">A+</button>
+    <button id="btnResume" class="primary" disabled>在 pi 中打开</button>
+    <button id="btnFork" disabled>打开副本</button>
+  </div>
+  <div id="view"><div class="empty">← 点左侧任意会话查看<br><span style="color:#5f666c">只读浏览，不会切换或关闭你正在运行的 pi</span></div></div>
+  <div id="foot"><span id="f1"></span><span class="sp"></span><span id="f2"></span></div>
+</div>
+<div id="menu" hidden></div>
+
+<script>
+/* ==================== 工具函数 ==================== */
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const ago = (iso) => {
+  const d = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (d < 60) return "刚刚";
+  if (d < 3600) return Math.floor(d / 60) + " 分前";
+  if (d < 86400) return Math.floor(d / 3600) + " 小时前";
+  return Math.floor(d / 86400) + " 天前";
+};
+const kfmt = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1000 ? (n / 1000).toFixed(1) + "k" : String(n));
+const folder = (cwd) => (cwd || "?").replace(/[\\/]+$/, "").split(/[\\/]/).pop() || cwd;
+const sidOf = (s) => s.sid || s.id;   // /api/sessions 用 id，聚类组件用 sid，两者是同一个 uuid
+
+/* ==================== 极简 markdown ==================== */
+function md(src) {
+  const blocks = [];
+  let s = String(src).replace(/```([\w+-]*)\n?([\s\S]*?)```/g, (m, lang, code) => {
+    blocks.push({ lang, code: code.replace(/\n$/, "") });
+    return "\u0000B" + (blocks.length - 1) + "\u0000";
+  });
+  s = esc(s);
+  const inline = (t) => t
+    .replace(/`([^`\n]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/(^|[^*\w])\*([^*\n]+)\*(?!\w)/g, "$1<em>$2</em>")
+    .replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer">$1</a>');
+
+  const lines = s.split("\n"), out = [];
+  let list = null, para = [], table = null;
+  const flushPara = () => { if (para.length) { out.push("<p>" + para.map(inline).join("<br>") + "</p>"); para = []; } };
+  const flushList = () => { if (list) { out.push("</" + list + ">"); list = null; } };
+  const flushTable = () => {
+    if (!table) return;
+    const cells = (r) => r.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+    let html = "<table><thead><tr>" + cells(table[0]).map((c) => "<th>" + inline(c) + "</th>").join("") + "</tr></thead><tbody>";
+    for (const row of table.slice(2)) html += "<tr>" + cells(row).map((c) => "<td>" + inline(c) + "</td>").join("") + "</tr>";
+    out.push(html + "</tbody></table>");
+    table = null;
+  };
+  const flushAll = () => { flushPara(); flushList(); flushTable(); };
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const ph = line.trim().match(/^\u0000B(\d+)\u0000$/);
+    if (ph) { flushAll(); out.push("<pre><code>" + esc(blocks[+ph[1]].code) + "</code></pre>"); continue; }
+    if (/^\s*\|.*\|\s*$/.test(line) && i + 1 < lines.length && /^\s*\|[\s:|-]+\|\s*$/.test(lines[i + 1])) { flushPara(); flushList(); table = [line]; continue; }
+    if (table) { if (/^\s*\|.*\|\s*$/.test(line)) { table.push(line); continue; } flushTable(); }
+    if (!line.trim()) { flushPara(); flushList(); continue; }
+    let m;
+    if ((m = line.match(/^(#{1,6})\s+(.*)$/))) { flushAll(); const n = Math.min(m[1].length, 4); out.push(`<h${n}>${inline(m[2])}</h${n}>`); continue; }
+    if (/^\s*([-*_])\s*\1\s*\1[\s\S]*$/.test(line) && line.trim().length >= 3) { flushAll(); out.push("<hr>"); continue; }
+    if ((m = line.match(/^&gt;\s?(.*)$/))) { flushPara(); flushList(); out.push("<blockquote>" + inline(m[1]) + "</blockquote>"); continue; }
+    if ((m = line.match(/^\s*[-*+]\s+(.*)$/))) { flushPara(); if (list !== "ul") { flushList(); out.push("<ul>"); list = "ul"; } out.push("<li>" + inline(m[1]) + "</li>"); continue; }
+    if ((m = line.match(/^\s*\d+[.)]\s+(.*)$/))) { flushPara(); if (list !== "ol") { flushList(); out.push("<ol>"); list = "ol"; } out.push("<li>" + inline(m[1]) + "</li>"); continue; }
+    flushList();
+    para.push(line);
+  }
+  flushAll();
+  return out.join("\n");
+}
+
+/* ==================== 全局状态 ==================== */
+let all = [];                    // 会话列表（/api/sessions）
+let sel = null;                  // 当前选中会话文件
+let q = "";                      // 搜索词
+let tab = localStorage.getItem("pi-tab") || "time";
+let groups = null;               // /api/groups
+let groupOpen = new Set();       // 展开的大组
+let searchScores = new Map();    // sid -> 相似度分
+let current = null;              // 当前打开的会话 {file, cwd}
+let currentGroup = null;         // 当前查看的大组 id
+let viewMode = "chat";           // chat | log | group
+let showChildren = localStorage.getItem("pi-show-children") === "1";
+const shown = (s) => showChildren || !s.child;
+let graphWindowAlive = false;
+const flash = (msg) => {
+  const el = $("#f2");
+  if (!el) return;
+  const old = el.textContent;
+  el.textContent = msg;
+  setTimeout(() => { if (el.textContent === msg) el.textContent = old; }, 2500);
+};
+
+const hl = (t) => {
+  const e = esc(t);
+  if (!q) return e;
+  return e.replace(new RegExp("(" + q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")", "gi"), "<mark>$1</mark>");
+};
+
+/* ==================== 列表渲染 ==================== */
+function itemHtml(s, mini) {
+  const live = Date.now() - (s.mtimeMs || 0) < 120000 ? '<i class="live" title="最近活动"></i>' : "";
+  // 卡片 = 逻辑视图的卡片目标：一个子节点 -> 该子节点 a；多个子节点 -> 根节点
+  const g = s.graph || null;
+  const pseudo = !!s.synthetic || String(s.file || "").startsWith("graph:");
+  const title = (g && g.title) || s.name || s.title;
+  const tags = (g && g.tags && g.tags.length ? g.tags : s.tags) || [];
+  const brief = ((g && (g.brief || g.summary)) || s.brief || "").replace(/^负责\s*/, "");
+  const preview = (g && g.summary) || s.preview || "";
+  const stage = (g && g.stage) || s.stage || "";
+  const now = (g && g.now) || s.now || "";
+  const isTask = !!now;
+  const gdot = g
+    ? `<span class="gdot" title="${g.mode === "root" ? "根节点" : "根子节点"} · ${g.childCount || 0} 个根子节点${g.running ? ` · 运行 ${g.running}` : ""}${g.queued ? ` · 排队 ${g.queued}` : ""}">${g.mode === "root" ? "根" : "Σ"}${g.childCount || 0}${g.running ? "▶" + g.running : g.queued ? "⏸" + g.queued : ""}</span>`
+    : "";
+  const tagHtml = !mini && tags.length
+    ? `<div class="tags">${tags.slice(0, 4).map((t, i) => `<span class="tag${i === 0 ? " hot" : ""}" title="权重 ${t.w}">${esc(t.n)}</span>`).join("")}</div>`
+    : "";
+  const imp = s.imp || null;
+  const impCls = imp ? ` set ${imp}` : "";
+  const impTxt = imp === "important" ? "★" : imp === "secondary" ? "☆" : "☆";
+  const impTitle = imp === "important" ? "重要（点击修改）" : imp === "secondary" ? "次重要（点击修改）" : "标记重要性";
+  return `<div class="row" data-row="${esc(s.file)}">
+    <button class="del" data-del="${esc(s.file)}">删除</button>
+    <div class="item${mini ? " mini" : ""}${sel === s.file ? " sel" : ""}" data-f="${esc(s.file)}">
+      <div class="t">${live}<span class="txt">${hl(title)}</span></div>
+      <div class="p${isTask ? " task" : brief ? " brief" : ""}">${isTask ? (stage ? `<span class="st">〔${esc(stage)}〕</span>` : "") + hl(now) : hl(brief || preview)}</div>
+      <div class="m"><span>${s.users || 0} 轮</span><span>${ago(s.lastAt)}</span><span>${((s.size || 0) / 1024) | 0}K</span>${gdot}</div>
+      ${tagHtml}
+      ${pseudo ? "" : `<div class="imp${impCls}" data-imp="${esc(s.file)}" title="${impTitle}">${impTxt}</div>`}
+      ${pseudo ? "" : `<div class="more" data-more="${esc(s.file)}" title="更多">⋮</div>`}
+    </div>
+  </div>`;
+}
+
+function renderTime() {
+  let rows = q ? all.filter((s) => !s.child && searchScores.has(sidOf(s))) : all.filter(shown).slice();
+  if (q) rows.sort((a, b) => (searchScores.get(sidOf(b)) || 0) - (searchScores.get(sidOf(a)) || 0));
+  if (!rows.length) { $("#list").innerHTML = '<div class="empty">没有匹配的会话</div>'; return; }
+  let html = "", last = null;
+  for (const s of rows) {
+    const f = folder(s.cwd);
+    if (f !== last) { html += `<div class="folder">${esc(f)}</div>`; last = f; }
+    html += itemHtml(s, false);
+  }
+  $("#list").innerHTML = html;
+}
+
+const groupScore = (g) => g.members.reduce((best, m) => Math.max(best, searchScores.get(sidOf(m)) || 0), 0);
+
+function renderGroups() {
+  if (!groups) { $("#list").innerHTML = '<div class="empty">加载分组…</div>'; return; }
+  const byFile = new Map(all.map((s) => [s.file, s]));
+  let gs = groups.groups.map((g) => ({ ...g, members: g.members.map((m) => byFile.get(m.file) || m) }));
+  if (q) gs = gs.filter((g) => groupScore(g) > 0).sort((a, b) => groupScore(b) - groupScore(a));
+
+  // 有 kind 的（日常类 / 自动重要 / 手动重要 / 次重要）即使只有 1 个成员也做成卡片
+  const isCard = (g) => g.members.length >= 2 || (g.kind && g.kind !== "cluster");
+  const big = gs.filter(isCard);
+  const small = gs.filter((g) => !isCard(g));
+  if (!big.length && !small.length) { $("#list").innerHTML = '<div class="empty">没有匹配的分组</div>'; return; }
+
+  let html = "";
+  const kindBadge = (g) => {
+    if (g.kind === "daily") return '<span class="gkind daily">日常</span>';
+    if (g.kind === "auto-important") return '<span class="gkind auto">◈ 自动·重要</span>';
+    if (g.kind === "manual-important") return '<span class="gkind man">★ 重要</span>';
+    if (g.kind === "secondary") return '<span class="gkind sec">☆ 次重要</span>';
+    return "";
+  };
+  for (const g of big) {
+    html += `<div class="gcard${g.id === currentGroup ? " sel" : ""}" data-g="${esc(g.id)}">
+      <span class="glabel">${hl(g.label)}${kindBadge(g)}</span>
+      <span class="gmeta">${g.members.length} 个会话 · ${ago(g.lastAt)} · a=${groups.modelThreshold}</span>
+      ${g.kind === "daily" ? "" : `<div class="tags">${(g.tags || []).slice(0, 5).map((t, i) => `<span class="tag${i === 0 ? " hot" : ""}" title="权重 ${t.w}">${esc(t.n)}</span>`).join("")}</div>`}
+      <div class="gmore" data-gmore="${esc(g.id)}" title="展开/收起组内会话">⋮</div>
+    </div>`;
+    if (groupOpen.has(g.id)) {
+      const mem = [...g.members].sort((a, b) => (a.lastAt < b.lastAt ? 1 : -1));
+      html += mem.map((s) => itemHtml(s, true)).join("");
+    }
+  }
+  if (small.length) {
+    html += `<div class="gsec">未归组 ${small.length} 个 · 相似度未达 a=${groups.modelThreshold}</div>`;
+    const rows = small.flatMap((g) => g.members).sort((a, b) => (a.lastAt < b.lastAt ? 1 : -1));
+    html += rows.map((s) => itemHtml(s, true)).join("");
+  }
+  $("#list").innerHTML = html;
+}
+
+function renderList() { tab === "group" ? renderGroups() : renderTime(); }
+
+async function loadGroups(force) {
+  try { groups = await (await fetch("/api/groups" + (force ? "?refresh=1" : ""))).json(); }
+  catch { groups = null; }
+  renderList();
+}
+
+async function doSearch() {
+  if (!q) { searchScores = new Map(); renderList(); return; }
+  try {
+    const r = await (await fetch("/api/search?q=" + encodeURIComponent(q))).json();
+    searchScores = new Map((r.results || []).map((x) => [x.sid, x.score]));
+  } catch { searchScores = new Map(); }
+  renderList();
+}
+
+/* ==================== 会话详情 ==================== */
+/* ==================== 视图导航（右侧返回键） ====================
+   只有两层：卡片默认展示面（上一级）← 内容页。
+   - 点左侧卡片 = 直接替换成那张卡的默认展示面，返回键禁用；
+   - 从默认展示面双击子节点 / 点 ⋮ 标签日志 = 进内容页，返回键回到该卡默认展示面；
+   - 内容页里再点别的卡片 = 替换，不压历史（不会出现“返回上一张看过的卡”）。 */
+let navBase = null;   // 上一级：选中的卡片的默认展示面
+let navCur = null;
+
+function navTo(view, base) {
+  navBase = base || null;
+  navCur = view;
+  syncBack();
+  return view;
+}
+function syncBack() {
+  const b = $("#back");
+  if (!b) return;
+  b.disabled = !navBase;
+  b.title = navBase ? "返回上一级（这张卡的默认展示面）" : "已经是这张卡的默认展示面";
+}
+function goBack() {
+  const prev = navBase;
+  if (!prev) return;
+  navBase = null; navCur = prev;
+  syncBack();
+  if (prev.type === "chat") openChat(prev.file, true);
+  else if (prev.type === "log") openLog(prev.file, true);
+  else if (prev.type === "group") openGroup(prev.arg, true);
+  else welcomeView();
+}
+function welcomeView() {
+  navBase = null; navCur = { type: "empty" };
+  syncBack();
+  $("#ttl").textContent = "选择一个会话"; $("#ttm").textContent = "";
+  $("#view").innerHTML = '<div class="empty">← 点左侧任意会话查看<br><span style="color:#5f666c">只读浏览，不会切换或关闭你正在运行的 pi</span></div>';
+  $("#btnResume").disabled = $("#btnFork").disabled = true;
+  $("#f1").textContent = ""; $("#f2").textContent = "";
+}
+function setImportance(file, level) {
+  return fetch("/api/importance", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ file, level }),
+  }).then(async (r) => {
+    if (!r.ok) return;
+    // 本地先更新，界面立刻有反馈
+    const meta = all.find((s) => s.file === file);
+    if (meta) meta.imp = level === "none" ? null : level;
+    await loadGroups(true);
+    renderList();
+  }).catch(() => {});
+}
+
+// 注意：绝不能叫 open —— 全局函数声明会直接顶掉浏览器的 window.open，
+// 逻辑视图窗口没开着时 popGraph() 就开不出窗口（双击卡片显示“读取失败”）。
+async function openChat(file, fromBack, base) {
+  if (!fromBack) navTo({ type: "chat", file }, base);
+  viewMode = "chat";
+  // 只有卡片默认展示面才把左侧选中项换成自己；从子节点行进内容页时保持那张卡高亮
+  sel = (base && base.file) || file;
+  renderList();
+  const metaEarly = all.find((s) => s.file === file) || {};
+  const gEarly = metaEarly.graph || null;
+  // 根节点卡片 → 先展示根节点标签 + 所有根子节点标题。
+  // 但子节点行 / 根节点自己的会话行本身就是一张 pi 会话：点它们要看对话，不能再展开成根节点概览。
+  const isRowSession = !!gEarly && (
+    (gEarly.children || []).some((c) => c && c.file === file) ||
+    (gEarly.rootOwn && gEarly.rootOwn.file === file)
+  );
+  if (gEarly && gEarly.mode === "root" && !isRowSession) return openRootView(file, gEarly, metaEarly, fromBack);
+  $("#btnResume").disabled = $("#btnFork").disabled = true;
+  $("#ttl").textContent = "加载中…"; $("#ttm").textContent = "";
+  const r = await fetch("/api/session?file=" + encodeURIComponent(file));
+  if (!r.ok) { $("#view").innerHTML = '<div class="empty">读取失败</div>'; return; }
+  const d = await r.json();
+  current = { file, cwd: d.header?.cwd || "" };
+  const meta = all.find((s) => s.file === file) || {};
+  const live = meta.mtimeMs && Date.now() - meta.mtimeMs < 120000;
+  const g = meta.graph || null;
+
+  history.replaceState(null, "", "#" + encodeURIComponent(file));
+  // 顶栏同样用逻辑视图根节点的任务标题（与左侧卡片一致）
+  $("#ttl").textContent = (g && g.title) || meta.name || meta.title || "";
+  $("#ttm").textContent = (d.header?.cwd || "") + " · " + (d.model || "?") + (g ? ` · 逻辑视图 ${g.count || 0} 子` : "");
+  $("#btnResume").disabled = $("#btnFork").disabled = false;
+  $("#btnResume").textContent = live ? "在 pi 中继续 ⚠" : "在 pi 中打开";
+  $("#btnFork").textContent = live ? "打开副本（推荐）" : "打开副本";
+  $("#btnFork").className = live ? "primary" : "";
+  $("#btnResume").className = live ? "" : "primary";
+
+  const turns = [];
+  for (const m of d.conversation) {
+    if (m.role === "user") turns.push({ u: m.text, ts: m.ts, a: [] });
+    else if (turns.length) turns[turns.length - 1].a.push(m.text);
+    else turns.push({ u: null, ts: m.ts, a: [m.text] });
+  }
+  let html = "";
+  for (const t of turns) {
+    const when = t.ts ? new Date(t.ts).toLocaleString() : "";
+    html += '<div class="turn">';
+    if (t.u) html += `<div class="u"><span class="lbl">你 · ${esc(when)}</span>${esc(t.u)}</div>`;
+    if (t.a.length) html += `<div class="a"><span class="lbl">pi</span>${md(t.a.join("\n\n"))}</div>`;
+    html += "</div>";
+  }
+  $("#view").innerHTML = html || '<div class="empty">这个会话没有可显示的对话文本</div>';
+  $("#view").scrollTop = 0;
+
+  const u = d.usage || {};
+  $("#f1").innerHTML = `<b>↑${kfmt(u.input || 0)}</b> <b>↓${kfmt(u.output || 0)}</b> <b>R${kfmt(u.cacheRead || 0)}</b> CH${((d.cacheRate || 0) * 100).toFixed(1)}% $${(d.cost || 0).toFixed(4)}`;
+  $("#f2").textContent = `${(d.header?.cwd || "").replace(/\\/g, "/")} · ${d.model || "?"}`;
+}
+
+/* ==================== 根节点详情（多子节点时的卡片目标） ==================== */
+function rootOverviewHtml(g, cardFile) {
+  const tagHtml = (g.tags || []).map((t, i) =>
+    `<span class="tag${i === 0 ? " hot" : ""}" title="权重 ${t.w}">${esc(t.n)}</span>`
+  ).join("");
+  // 行右下的 ⋮ = 左侧历史卡片的同一个 openMenu()：在逻辑视图中打开 / 标签日志 / 更新标签
+  const moreBtn = (f) => f ? `<div class="more" data-more="${esc(f)}" title="更多（标签日志 / 更新标签）">⋮</div>` : "";
+  const rows = [];
+  // 根节点自己的 pi 会话（没有创建就省略这一行）
+  if (g.rootOwn) {
+    const f = g.rootOwn.file || "";
+    rows.push(`<div class="rootrow${f ? "" : " disabled"}" ${f ? `data-open-file="${esc(f)}"` : ""} title="${esc(f || "等待首次输入后落盘")}">
+      <span class="rk">根</span><span class="rt">${esc(g.rootOwn.title || "根 pi 会话")}</span><span class="rs">${f ? "根会话" : "待落盘"}</span>${moreBtn(f)}</div>`);
+  }
+  for (const c of g.children || []) {
+    const f = c.file || "";
+    const st = c.resultStatus === "done" ? "完成" : c.resultStatus === "blocked" ? "未完成" : c.running ? "运行" : c.status === "queued" ? "排队" : "";
+    rows.push(`<div class="rootrow${f ? "" : " disabled"}" ${f ? `data-open-file="${esc(f)}"` : ""} title="${esc(f || "等待会话文件")}">
+      <span class="rk">子</span><span class="rt">${esc(c.title || "未命名根子节点")}</span><span class="rs">${esc(st)}</span>${moreBtn(f)}</div>`);
+  }
+  return `<div class="turn">
+    <div class="u"><span class="lbl">根节点 · ${g.childCount || 0} 个根子节点</span>${esc(g.title || "根节点（空）")}</div>
+    <div class="a"><span class="lbl">根节点标签</span>
+      ${tagHtml ? `<div class="tags" style="padding-right:0">${tagHtml}</div>` : '<span style="color:#5f666c">（还没有标签：没有自己的 pi 会话时标签来自直接子节点，有了会话后改为「原标签组 + 标签日志」）</span>'}
+      ${g.summary ? `<div style="margin-top:8px">${esc(g.summary)}</div>` : ""}
+    </div>
+    <div class="a"><span class="lbl">历史会话</span>
+      ${rows.length ? `<div class="rootlist" data-card="${esc(cardFile || "")}">${rows.join("")}</div>
+        <div class="roothint">双击会话行 → 在这个窗口里查看它的历史对话（与左侧卡片同一个组件）· 右下 ⋮ → 标签日志 / 更新标签</div>` : '<span style="color:#5f666c">还没有根子节点</span>'}
+    </div>
+  </div>`;
+}
+
+function openRootView(file, g, meta, fromBack) {
+  sel = file; renderList();
+  const rootFile = g.rootFile || "";
+  current = { file: rootFile, cwd: g.cwd || meta.cwd || "" };
+  history.replaceState(null, "", "#" + encodeURIComponent(file));
+  $("#ttl").textContent = g.title || "根节点（空）";
+  $("#ttm").textContent = (g.cwd || "") + " · 根节点 · " + (g.childCount || 0) + " 个根子节点" + (g.rootOwn ? " · 已创建根 pi 会话" : " · 未创建根 pi 会话");
+  $("#btnResume").disabled = $("#btnFork").disabled = !rootFile;
+  $("#btnResume").textContent = "打开根 pi 会话";
+  $("#btnFork").textContent = "打开根副本";
+  $("#btnResume").className = rootFile ? "primary" : "";
+  $("#btnFork").className = "";
+  $("#view").innerHTML = rootOverviewHtml(g, file);
+  $("#view").scrollTop = 0;
+  $("#f1").textContent = "";
+  $("#f2").textContent = (g.cwd || "") + " · 根节点";
+}
+
+/* ==================== 大组概览 ==================== */
+function openGroup(gid, fromBack) {
+  if (!groups) return;
+  if (!fromBack) navTo({ type: "group", arg: gid });
+  const g = groups.groups.find((x) => x.id === gid);
+  if (!g) return;
+  currentGroup = gid; viewMode = "group";
+  renderList();
+  const byFile = new Map(all.map((s) => [s.file, s]));
+  $("#ttl").textContent = "大组 · " + g.label;
+  $("#ttm").textContent = `${g.members.length} 个会话 · a=${groups.modelThreshold} · ${groups.mode || "best"}`;
+  $("#btnResume").disabled = $("#btnFork").disabled = true;
+
+  const tags = (g.tags || []).map((t) => `${t.n}(${t.w})`).join(" · ");
+  const rows = [...g.members]
+    .map((m) => byFile.get(m.file) || m)
+    .sort((a, b) => (a.lastAt < b.lastAt ? 1 : -1));
+  let html = `<div class="a"><span class="lbl">大组标签</span><p>${esc(tags || "-")}</p>`;
+  html += `<p style="color:var(--dim)">相似度阈值 a = <b>${groups.modelThreshold}</b>；该组由「时间序贪心 + 组内最大相似度」聚合而成，新会话只要与组内任一成员得分 ≥ a 就会入组。</p>`;
+  html += `<h3 style="color:var(--yellow);font-size:.95em;margin:1em 0 .4em">组内会话（${rows.length}）</h3>`;
+  html += "<ul>" + rows.map((s) => `<li>${esc(s.title || "")} <span style="color:var(--dim)">· ${s.users || 0} 轮 · ${ago(s.lastAt)}</span></li>`).join("") + "</ul></div>";
+  $("#view").innerHTML = html;
+  $("#view").scrollTop = 0;
+  $("#f1").innerHTML = `<b>阈值</b> ${groups.modelThreshold} <b>组数</b> ${groups.groups.length}`;
+  $("#f2").textContent = "session-clusterer";
+}
+
+/* ==================== 标签日志 ==================== */
+async function openLog(file, fromBack, base) {
+  if (!fromBack) navTo({ type: "log", file }, base);
+  viewMode = "log";
+  sel = (base && base.file) || file;
+  renderList();
+  const meta = all.find((s) => s.file === file) || {};
+  $("#ttl").textContent = (meta.title || "会话") + " · 标签日志";
+  $("#ttm").textContent = "加载中…";
+  const r = await fetch("/api/tags?file=" + encodeURIComponent(file));
+  const d = await r.json();
+  $("#ttm").textContent = `${d.stage ? `阶段 ${d.stage} · ` : ""}${d.updates || 0} 次更新 · ${(d.tags || []).length} 个标签`;
+  $("#view").innerHTML = d.log
+    ? `<div class="a">${md(d.log)}</div>`
+    : '<div class="empty">这个会话还没有标签日志<br><span style="color:#5f666c">用 ⋮ → 更新标签 生成</span></div>';
+  $("#view").scrollTop = 0;
+  $("#f1").innerHTML = `<b>阶段</b> ${esc(d.stage || "-")}${d.now ? ` <b>正在做</b> ${esc(d.now)}` : ""}`;
+  $("#f2").textContent = "session-tagger";
+}
+
+async function updateTags(file, base) {
+  $("#ttl").textContent = "更新标签中…";
+  $("#ttm").textContent = "只读取新轮次的开头/结尾片段";
+  try {
+    const r = await fetch("/api/tag-update", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ file }),
+    });
+    const d = await r.json();
+    await load();
+    await openLog(file, false, base);
+    $("#ttm").textContent = d.skipped
+      ? `无需更新（${d.reason || "没有新轮次"}）`
+      : `+${d.newTurns} 轮 · 采样 ${d.sampled} 轮 · ${d.fallback ? "本地兜底" : `${d.usage.input}→${d.usage.output} tokens`}`;
+  } catch { $("#ttm").textContent = "更新失败"; }
+}
+
+/* ==================== 操作 ==================== */
+let menuFile = null;
+let menuBase = null;   // ⋮ 菜单打开的内容页属于哪张卡：返回键回到它的默认展示面
+function openMenu(file, anchor, base) {
+  menuFile = file;
+  menuBase = base || { type: "chat", file };
+  const menu = $("#menu");
+  menu.innerHTML = `
+    <div class="mi" data-act="graph">在逻辑视图中打开</div>
+    <div class="mi" data-act="log">标签日志</div>
+    <div class="mi" data-act="tag">更新标签</div>`;
+  placeMenu(menu, anchor);
+}
+
+/** 重要性菜单：2 个等级 + 清除 */
+function openImpMenu(file, anchor, cur) {
+  menuFile = file;
+  const menu = $("#menu");
+  menu.innerHTML = `
+    <div class="mi" data-act="imp:important">${cur === "important" ? "● " : "★ "}重要</div>
+    <div class="mi" data-act="imp:secondary">${cur === "secondary" ? "● " : "☆ "}次重要</div>
+    <div class="mi dim" data-act="imp:none">清除标记</div>`;
+  placeMenu(menu, anchor);
+}
+
+function placeMenu(menu, anchor) {
+  menu.hidden = false;
+  const r = anchor.getBoundingClientRect();
+  menu.style.left = Math.min(window.innerWidth - menu.offsetWidth - 8, Math.max(8, r.right - menu.offsetWidth)) + "px";
+  menu.style.top = Math.min(window.innerHeight - menu.offsetHeight - 8, r.bottom + 4) + "px";
+}
+function closeMenu() { const m = $("#menu"); m.hidden = true; m.innerHTML = ""; menuFile = null; menuBase = null; }
+$("#menu").addEventListener("click", (e) => {
+  const mi = e.target.closest(".mi");
+  if (!mi) return;
+  const file = menuFile, base = menuBase; closeMenu();
+  if (!file) return;
+  const act = mi.dataset.act || "";
+  if (act === "graph") openRootGraph(file);
+  else if (act === "log") openLog(file, false, base);
+  else if (act === "tag") updateTags(file, base);
+  else if (act.startsWith("imp:")) setImportance(file, act.slice(4));
+});
+document.addEventListener("click", (e) => {
+  if (menuFile && !e.target.closest("#menu") && !e.target.closest(".more")) closeMenu();
+});
+
+/* 字号 */
+const READ_KEY = "pi-viewer-size";
+let readSize = Number(localStorage.getItem(READ_KEY)) || 15;
+function applyRead(v) {
+  readSize = Math.min(24, Math.max(11, v));
+  document.documentElement.style.setProperty("--read", readSize + "px");
+  localStorage.setItem(READ_KEY, readSize);
+}
+applyRead(readSize);
+$("#fontMinus").addEventListener("click", () => applyRead(readSize - 1));
+$("#fontPlus").addEventListener("click", () => applyRead(readSize + 1));
+
+/* 删除 */
+async function removeSession(file, btn) {
+  if (!btn.dataset.arm) {
+    btn.dataset.arm = "1"; btn.textContent = "确认删除"; btn.classList.add("confirm");
+    setTimeout(() => { if (btn.dataset.arm) { delete btn.dataset.arm; btn.textContent = "删除"; btn.classList.remove("confirm"); } }, 3000);
+    return;
+  }
+  btn.disabled = true; btn.textContent = "删除中…";
+  try {
+    const pseudo = String(file).startsWith("graph:");
+    const r = pseudo
+      ? await fetch("/api/graph/delete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: file.slice(6) }) })
+      : await fetch("/api/delete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ file }) });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error || "failed");
+    if (sel === file || (current && current.file === file)) {
+      current = null;
+      $("#view").innerHTML = '<div class="empty">已把这个会话移到回收站</div>';
+      $("#ttl").textContent = "选择一个会话"; $("#ttm").textContent = "";
+      $("#f1").textContent = ""; $("#f2").textContent = "";
+      $("#btnResume").disabled = $("#btnFork").disabled = true;
+      history.replaceState(null, "", "#");
+    }
+    await load();
+    await loadGroups(true);
+  } catch {
+    btn.disabled = false; btn.textContent = "删除失败";
+    setTimeout(() => { btn.textContent = "删除"; delete btn.dataset.arm; }, 1500);
+  }
+}
+
+/* 逻辑视图窗口：独立窗口；已经开着就让服务端“点名”切换，不重复打开 */
+let graphPingAt = 0;
+let graphPingKey = "";
+// 同一个会话连点多次只算一次；点另一个会话仍可以立即切图
+const graphClicking = (key) => key === graphPingKey && Date.now() - graphPingAt < 900;
+function showGraph(payload, fallbackUrl) {
+  if (!graphWindowAlive) return false;
+  // focus:true = 用户点出来的（双击卡片 / ⋮ / 顶栏按钮）：窗口被遮住或最小化时也拉到最前
+  fetch("/api/graph/show", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...payload, focus: true }),
+  }).then((r) => r.json()).then((j) => {
+    if (!j.delivered) {
+      graphWindowAlive = false;
+      // 窗口刚关掉：尝试补开一次；被弹窗拦截时提示再点一次
+      if (!popGraph(fallbackUrl)) flash("逻辑视图窗口已关闭，再点一次即可打开");
+    }
+  }).catch(() => {});
+  return true;
+}
+function popGraph(url) {
+  const w = window.open(url, "pi-graph", "width=1360,height=900");
+  if (w) {
+    graphWindowAlive = true;
+    try { w.focus(); } catch {}
+  }
+  return w;
+}
+function openGraph(file) {
+  const key = "f:" + (file || "");
+  if (graphClicking(key)) return;
+  graphPingAt = Date.now(); graphPingKey = key;
+  const url = file ? "/graph#s=" + encodeURIComponent(file) : "/graph";
+  if (showGraph({ file: file || null }, url)) return;
+  popGraph(url);
+}
+function openGraphAt(cwd, since) {
+  const key = "c:" + (cwd || "") + ":" + (since || 0);
+  if (graphClicking(key)) return;
+  graphPingAt = Date.now(); graphPingKey = key;
+  const url = "/graph#cwd=" + encodeURIComponent(cwd || "") + "&since=" + since;
+  if (showGraph({ cwd, since }, url)) return;
+  popGraph(url);
+}
+
+/* 打开这个会话所属逻辑视图的卡片目标（双击卡片 / ⋮ → 在逻辑视图中打开 都走这里）
+   卡片里带着 graphId 就直接按 id 开：它天然对应“这张卡片所在的图”，也不怕卡片是合成卡
+   （file = "graph:<id>"）或会话文件已被移走——按 file 走会拼出 /graph#s=graph:xxx 这种非法路径。
+   单个根子节点 -> 该子节点 a 的图；多个根子节点 -> 根节点的图；两者是同一张图对象。 */
+function openRootGraph(file) {
+  const meta = all.find((s) => s.file === file) || null;
+  const g = meta && meta.graph;
+  if (g && g.graphId) return openGraphById(g.graphId);
+  openGraph((g && (g.rootFile || g.targetFile)) || file);
+}
+
+function openGraphById(id) {
+  if (!id) return openGraph("");
+  const key = "g:" + id;
+  if (graphClicking(key)) return;
+  graphPingAt = Date.now(); graphPingKey = key;
+  const url = "/graph#g=" + encodeURIComponent(id);
+  if (showGraph({ id }, url)) return;
+  popGraph(url);
+}
+
+/* 在 pi 中打开 */
+async function launch(mode, target) {
+  const t = target || current;
+  if (!t) return;
+  const btn = mode === "fork" ? $("#btnFork") : $("#btnResume");
+  const old = btn.textContent;
+  btn.disabled = true; btn.textContent = "启动中…";
+  try {
+    const r = await fetch("/api/open", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ file: t.file, mode, cwd: t.cwd }),
+    });
+    const j = await r.json();
+    btn.textContent = j.alreadyOpen
+      ? (j.focused === false ? "已开着（未定位到窗口）" : "已把开着的窗口调到最前")
+      : j.ok ? "已在新窗口打开" : "启动失败";
+    if (!j.ok && j.error) flash(j.error);
+  } catch { btn.textContent = "启动失败"; }
+  setTimeout(() => { btn.textContent = old; btn.disabled = false; }, 1500);
+}
+
+/* ==================== 交互：拖拽 / 单击 / 双击 / 分组 ==================== */
+const list = $("#list");
+const OPEN_X = -84;
+let drag = null, openItem = null, clickTimer = null, pendingFile = null, suppressClick = false;
+// 单击/双击判定：列表会随 SSE 重绘，原生 dblclick 靠不住（两个 click 可能落在不同节点上），
+// 所以自己记「上一次点的哪张卡 + 什么时候」。窗口取系统双击阈值 500ms——240ms 只够“机器双击”，
+// 人手正常双击间隔常在 250～450ms，之前那版就因此经常被判成两次单击，双击画不出逻辑视图。
+let lastCardClick = null;              // { file, at }
+const DBL_MS = 500;
+const SINGLE_MS = 240;                 // 单击等这么久再出预览，给第二击留判定时间
+
+function closeSwiped(except) {
+  document.querySelectorAll(".item.open").forEach((el) => { if (el !== except) el.classList.remove("open"); });
+  if (openItem && openItem !== except) openItem = null;
+}
+
+list.addEventListener("pointerdown", (e) => {
+  if (e.pointerType === "mouse" && e.button !== 0) return;
+  if (e.target.closest(".more") || e.target.closest(".del") || e.target.closest(".gmore")) return;
+  const item = e.target.closest(".item");
+  if (!item) return;
+  drag = { item, x0: e.clientX, y0: e.clientY, dx: item.classList.contains("open") ? OPEN_X : 0, moved: false };
+  item.classList.add("dragging");
+  try { item.setPointerCapture(e.pointerId); } catch {}
+});
+list.addEventListener("pointermove", (e) => {
+  if (!drag) return;
+  const raw = drag.dx + (e.clientX - drag.x0);
+  if (Math.abs(e.clientX - drag.x0) > 5) drag.moved = true;
+  drag.lastDx = Math.min(0, Math.max(-110, raw));
+  drag.item.style.transform = "translateX(" + drag.lastDx + "px)";
+});
+const endDrag = () => {
+  if (!drag) return;
+  const { item, moved } = drag;
+  const dx = drag.lastDx === undefined ? drag.dx : drag.lastDx;
+  item.classList.remove("dragging");
+  item.style.transform = "";
+  if (dx <= OPEN_X / 2) { closeSwiped(item); item.classList.add("open"); openItem = item; }
+  else { item.classList.remove("open"); if (openItem === item) openItem = null; }
+  if (moved) { suppressClick = true; setTimeout(() => { suppressClick = false; }, 260); }
+  drag = null;
+};
+list.addEventListener("pointerup", endDrag);
+list.addEventListener("pointercancel", endDrag);
+
+list.addEventListener("click", (e) => {
+  // 重要性按钮
+  const impBtn = e.target.closest(".imp");
+  if (impBtn) {
+    e.stopPropagation();
+    const f = impBtn.dataset.imp;
+    const cur = (all.find((x) => x.file === f) || {}).imp || null;
+    openImpMenu(f, impBtn, cur);
+    return;
+  }
+  // ⋮ (会话) —— 左侧卡片右下角：菜单与根节点子行的 ⋮ 是同一个 openMenu()
+  const more = e.target.closest(".more");
+  if (more) { e.stopPropagation(); openMenu(more.dataset.more, more, { type: "chat", file: more.dataset.more }); return; }
+  // ⋮ (大组) -> 展开/收起组内会话
+  const gmore = e.target.closest(".gmore");
+  if (gmore) {
+    e.stopPropagation();
+    const id = gmore.dataset.gmore;
+    groupOpen.has(id) ? groupOpen.delete(id) : groupOpen.add(id);
+    renderList();
+    return;
+  }
+  if (suppressClick) return;
+  if (menuFile) { closeMenu(); return; }
+
+  // 大组卡片 -> 右侧概览
+  const gcard = e.target.closest(".gcard");
+  if (gcard) { openGroup(gcard.dataset.g); return; }
+
+  const del = e.target.closest(".del");
+  if (del) { removeSession(del.dataset.del, del); return; }
+
+  const item = e.target.closest(".item");
+  if (!item) return;
+  const file = item.dataset.f;
+  if (item.classList.contains("open")) { item.classList.remove("open"); openItem = null; return; }
+
+  // 手动区分单击/双击（列表重绘会让原生 dblclick 失效）
+  const now = Date.now();
+  const doubled = !!lastCardClick && lastCardClick.file === file && now - lastCardClick.at <= DBL_MS;
+  lastCardClick = { file, at: now };
+  if (doubled) {
+    clearTimeout(clickTimer); clickTimer = null; pendingFile = null;
+    // 双击不再直接开这个会话的 pi，而是打开它所属逻辑视图的根节点
+    openRootGraph(file);
+    return;
+  }
+  if (clickTimer) clearTimeout(clickTimer);
+  pendingFile = file;
+  clickTimer = setTimeout(() => { clickTimer = null; pendingFile = null; openChat(file); }, SINGLE_MS);
+});
+
+// 原生 dblclick 作为快路径：浏览器若两次点击都落在同一个未重绘的节点上，会额外发一次 dblclick。
+// openRootGraph / openGraphById 内部有 900ms 同目标去重，重复触发不会开两个窗口。
+list.addEventListener("dblclick", (e) => {
+  if (suppressClick) return;
+  const item = e.target.closest(".item");
+  if (!item || e.target.closest(".more") || e.target.closest(".del") || e.target.closest(".imp")) return;
+  clearTimeout(clickTimer); clickTimer = null; pendingFile = null;
+  openRootGraph(item.dataset.f);
+});
+
+/* 根节点详情里的「历史会话」子节点行：
+   - 单击只选中（还没看清就换页，容易不知道点中了哪个）；
+   - 双击在右侧文本框里打开它的历史对话 —— 跟左侧列表走同一个 openChat()（同一套对话渲染组件），
+     而不是弐到 pi；返回键回到这张卡的默认展示面（根节点概览）；
+   - 右下 ⋮ = 左侧历史卡片同一个 openMenu()（在逻辑视图中打开 / 标签日志 / 更新标签）。 */
+function rootRowBase(el) {
+  const card = el.closest(".rootlist")?.dataset.card || "";
+  return card ? { type: "chat", file: card } : null;
+}
+$("#view").addEventListener("click", (e) => {
+  const more = e.target.closest(".rootrow .more");
+  if (more) {
+    e.stopPropagation();
+    const f = more.dataset.more;
+    openMenu(f, more, rootRowBase(more) || { type: "chat", file: f });
+    return;
+  }
+  const row = e.target.closest("[data-open-file]");
+  if (!row) return;
+  document.querySelectorAll("#view .rootrow.sel").forEach((x) => x.classList.remove("sel"));
+  row.classList.add("sel");
+});
+$("#view").addEventListener("dblclick", (e) => {
+  if (e.target.closest(".rootrow .more")) return;
+  const row = e.target.closest("[data-open-file]");
+  if (!row) return;
+  const f = row.dataset.openFile;
+  if (!f) { flash("这个会话还没落盘：先在 pi 里发第一条消息"); return; }
+  row.classList.add("sel");
+  openChat(f, false, rootRowBase(row));
+});
+
+/* 返回键 */
+$("#back").addEventListener("click", goBack);
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { if (menuFile) closeMenu(); else goBack(); }
+});
+
+/* tab 切换 */
+$("#tabs").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-tab]");
+  if (!b) return;
+  tab = b.dataset.tab;
+  localStorage.setItem("pi-tab", tab);
+  document.querySelectorAll("#tabs button").forEach((x) => x.classList.toggle("on", x === b));
+  if (tab === "group" && !groups) loadGroups();
+  else renderList();
+});
+
+/* 搜索（防抖 + 相似度） */
+let searchTimer = null;
+$("#q").addEventListener("input", (e) => {
+  q = e.target.value.trim();
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(doSearch, 200);
+});
+
+$("#btnGraph").addEventListener("click", () => {
+  const t = (current && current.file) || sel || (all[0] && all[0].file) || "";
+  if (t) openRootGraph(t); else openGraph("");
+});
+$("#showChildren").checked = showChildren;
+$("#showChildren").addEventListener("change", (e) => {
+  showChildren = !!e.target.checked;
+  localStorage.setItem("pi-show-children", showChildren ? "1" : "0");
+  renderList();
+});
+$("#btnResume").addEventListener("click", () => launch("resume"));
+$("#btnFork").addEventListener("click", () => launch("fork"));
+$("#btnNew").addEventListener("click", async () => {
+  const btn = $("#btnNew");
+  const old = btn.textContent;
+  const cwd = (current && current.cwd) || (all[0] && all[0].cwd) || "";
+  const since = Date.now();
+  openGraphAt(cwd, since);      // 新会话落盘后逻辑视图会自动挂上（页面内轮询）
+  btn.disabled = true; btn.textContent = "启动中…";
+  try {
+    const j = await (await fetch("/api/new", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cwd }) })).json();
+    btn.textContent = j.ok ? "已在新窗口打开" : "启动失败";
+  } catch { btn.textContent = "启动失败"; }
+  setTimeout(() => { btn.textContent = old; btn.disabled = false; }, 1500);
+});
+
+/* 刷新 */
+let loadTimer = null;
+async function load() {
+  try {
+    all = await (await fetch("/api/sessions")).json();
+    if (tab === "time" && q) await doSearch(); else renderList();
+  } catch { $("#list").innerHTML = '<div class="empty">服务未连接</div>'; }
+}
+
+(async function boot() {
+  document.querySelectorAll("#tabs button").forEach((x) => x.classList.toggle("on", x.dataset.tab === tab));
+  // 独立视图窗口模式（扩展用浏览器 --app 拉起时带 ?win=1）：行为不变，只是没有地址栏/标签页
+  const appWin = new URLSearchParams(location.search).get("win") === "1";
+  if (appWin) document.documentElement.dataset.win = "1";
+  if (tab === "group") await loadGroups();
+  await load();
+  const h = decodeURIComponent(location.hash.slice(1));
+  if (h && all.some((s) => s.file === h)) openChat(h);
+  else if (all.length && tab === "time") openChat(all[0].file);
+  // 逻辑视图窗口是否还开着（由服务端 SSE 连接状态通知，避免重复弹窗）
+  const refreshWindowState = () => fetch("/api/graph/window").then((r) => r.json())
+    .then((j) => { graphWindowAlive = !!j.alive; }).catch(() => {});
+  refreshWindowState();
+  setInterval(refreshWindowState, 15000);
+  try {
+    const es = new EventSource("/api/events");
+    // 服务重启后 SSE 会自动重连：重连成功就重新拉一次数据（不用手动刷新）
+    let esFirst = true;
+    es.onopen = () => { if (esFirst) { esFirst = false; return; } load(); };
+    es.onmessage = () => { clearTimeout(loadTimer); loadTimer = setTimeout(async () => { await load(); if (tab === "group") loadGroups(true); }, 600); };
+    es.addEventListener("window", (e) => {
+      try { graphWindowAlive = !!JSON.parse(e.data).alive; } catch {}
+    });
+    // 扩展/逻辑视图“点名”切到某个会话：聚焦窗口并打开它（历史页已经开着就不需要再开窗口）
+    es.addEventListener("view", (e) => {
+      let j = {};
+      try { j = JSON.parse(e.data); } catch {}
+      try { window.focus(); } catch {}
+      if (j.file && all.some((s) => s.file === j.file)) openChat(j.file);
+    });
+  } catch {}
+})();
+</script>
+</body>
+</html>

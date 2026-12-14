@@ -1,0 +1,58 @@
+{
+  "$comment": "session-clusterer 配置。阈值 a 与特征权重来自训练产物 model.json，这里只是默认值。",
+  "version": 1,
+  "vectors": {
+    "_comment": "标签权重如何参与计算：sqrt 衰减避免单个高频标签主导",
+    "weightTransform": "sqrt",
+    "minWeight": 0.15,
+    "maxTagsPerSession": 10
+  },
+  "features": {
+    "_comment": "φ(A,B) 的组成。顺序即 θ 的下标顺序，改动会破坏已有模型的兼容性（会提示重训）。",
+    "list": [
+      "cosine",
+      "wjaccard",
+      "topHit",
+      "coverage",
+      "overlap",
+      "theme",
+      "fuzzy",
+      "prefix",
+      "timeProx",
+      "sameCwd"
+    ]
+  },
+  "cluster": {
+    "_comment": "first = 你描述的『按时间序碰到 >=a 就停』；best = 取最高分组（更准，默认）",
+    "mode": "best",
+    "groupTagMax": 6,
+    "groupLabelMax": 3,
+    "penaltyLambda": 0.2,
+    "thresholdRange": [
+      0.3,
+      0.85
+    ],
+    "thresholdStep": 0.05,
+    "coverageBeta": 0.6,
+    "minCoverage": 0.5
+  },
+  "train": {
+    "_comment": "弱监督：共享高权重标签=正样本，无共享=负样本。后续可用 --feedback 增量修正。",
+    "positiveTagWeight": 0.6,
+    "maxPositivePairs": 400,
+    "maxNegativePairs": 800,
+    "epochs": 300,
+    "learningRate": 0.35,
+    "l2": 0.002,
+    "thresholdRange": [
+      0.3,
+      0.92
+    ],
+    "thresholdStep": 0.01,
+    "priorStrength": 0.15
+  },
+  "taxonomy": {
+    "threshold": 0.62,
+    "amplify": 0.85
+  }
+}
