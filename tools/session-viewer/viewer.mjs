@@ -2571,6 +2571,21 @@ const server = createServer(async (req, res) => {
       return send(res, 200, { ok: started, cwd, bin: PI_BIN });
     }
 
+    // 只暴露、不拉新：双击方块时只想把那个“还没关的 pi 窗口”还原并拉到最前
+    if (url.pathname === "/api/focus" && req.method === "POST") {
+      const payload = await readBody(req);
+      let file = safePath(payload.file);
+      if (!file && payload.sessionId) file = await findSessionFile(String(payload.sessionId));
+      const sid = sessionIdOf(file || "") || String(payload.sessionId || "");
+      if (!sid) return send(res, 400, { ok: false, error: "no-session" });
+      const ex = await existingTerminal(sid);
+      if (!ex) return send(res, 200, { ok: true, running: false, sessionId: sid, file: file || null });
+      return send(res, 200, {
+        ok: true, running: true, focused: !!ex.focused, adopted: !!ex.adopted,
+        title: ex.title || null, pid: ex.pid || null, sessionId: sid, file: file || null,
+      });
+    }
+
     if (url.pathname === "/api/open" && req.method === "POST") {
       let body = "";
       for await (const chunk of req) body += chunk;
