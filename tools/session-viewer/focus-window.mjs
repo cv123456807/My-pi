@@ -26,13 +26,34 @@ const SCRIPT = path.join(HERE, "focus-window.ps1");
 const LOG = path.join(os.homedir(), ".pi", "agent", "session-viewer-focus.log");
 
 /** 诊断日志：PI_FOCUS_LOG=1 时把每次激活结果写进 ~/.pi/agent/session-viewer-focus.log（默认关） */
-function trace(tag, res) {
-  if (process.env.PI_FOCUS_LOG !== "1") return;
+function trace(tag, res) {  if (process.env.PI_FOCUS_LOG !== "1") return;
   try { appendFileSync(LOG, `[${new Date().toISOString()}] ${tag} ${JSON.stringify(res)}\n`); } catch {}
 }
 
 // 同一个目标 900ms 内只激活一次：连续双击、SSE 重连、多次 show 不必叠一堆 powershell
 const inFlight = new Map();
+
+/** 当前前台窗口的 hwnd（拉起后台窗口前存一份，之后把焦点还回去） */
+export function foregroundWindow() {
+  return new Promise((resolve) => {
+    if (process.platform !== "win32") return resolve(0);
+    if (!existsSync(SCRIPT)) return resolve(0);
+    let out = "";
+    let child;
+    try {
+      child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", SCRIPT, "-QueryForeground"], {
+        windowsHide: true, stdio: ["ignore", "pipe", "ignore"],
+      });
+    } catch { return resolve(0); }
+    const timer = setTimeout(() => { try { child.kill(); } catch {} resolve(0); }, 5000);
+    child.stdout.on("data", (d) => { out += d; });
+    child.on("error", () => { clearTimeout(timer); resolve(0); });
+    child.on("close", () => {
+      clearTimeout(timer);
+      try { resolve(Number(JSON.parse(out).hwnd) || 0); } catch { resolve(0); }
+    });
+  });
+}
 
 export function activateWindow({
   title = "",
@@ -40,23 +61,29 @@ export function activateWindow({
   waitMs = 0,
   timeoutMs = 12000,
   key = "",
+  noActivate = false,
+  minimize = false,
+  prevHwnd = 0,
 } = {}) {
   if (process.platform !== "win32") return Promise.resolve({ ok: false, reason: "platform" });
   if (!title && !processNames.length) return Promise.resolve({ ok: false, reason: "no-target" });
   if (!existsSync(SCRIPT)) return Promise.resolve({ ok: false, reason: "no-script" });
 
   const k = key || title || processNames.join(",");
+  const dedupeKey = noActivate ? k + ":nofocus" : k;
   const now = Date.now();
-  const prev = inFlight.get(k);
+  const prev = inFlight.get(dedupeKey);
   if (prev && now - prev.at < 900) return Promise.resolve({ ok: false, reason: "debounced" });
 
   const token = { at: now };
-  inFlight.set(k, token);
+  inFlight.set(dedupeKey, token);
 
   const args = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", SCRIPT];
   if (title) args.push("-Title", title);
   if (processNames.length) args.push("-ProcessName", processNames.join(","));
   args.push("-WaitMs", String(Math.max(0, waitMs)));
+  if (noActivate) args.push("-NoActivate");
+  if (minimize) args.push("-Minimize", "-PrevHwnd", String(prevHwnd || 0));
 
   return new Promise((resolve) => {
     let out = "";

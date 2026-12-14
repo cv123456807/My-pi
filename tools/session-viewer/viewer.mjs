@@ -1194,10 +1194,10 @@ async function startNode(graphId, nodeId, { force = false, focus = false, simple
   const title = winTitleOf(plan.sid, plan.title);
   let ok = false;
   if (process.env.PI_GRAPH_DRY === "1") ok = true;
-  else ok = await newTerminal(plan.dir, PI_BIN, args, { title });
+  else ok = await newTerminal(plan.dir, PI_BIN, args, { title, minimized: !focus });
   if (ok) trackTerminal(plan.sid, title);
-  // 用户点了「＋ 新建子会话 / 立即启动」才激活窗口；排队自动放行的那批不抢前台
-  if (ok && focus) focusTerminal(title);
+  // 用户点了「＋ 新建子会话 / 立即启动」才把窗口拉到前台；排队/自动放行的那批只置前不抢焦点
+  if (ok && focus) focusTerminal(title);   // 窗口最小化起的时候不去碰它，免得被 SHOWWINDOW 又抬出来
 
   await withGraphs((data) => {
     const g = data.graphs[graphId];
@@ -1374,8 +1374,15 @@ function spawnDetached(exe, args, opts = {}, graceMs = 1400) {
  * title：给窗口起个可识别的名字（wt --title / start 的窗口标题）。
  * 拉起后要靠它把窗口从“被遮住 / 最小化”拉到前台（activateWindow），所以命名要能对上。
  */
-async function newTerminal(dir, exe, args = [], { title = "" } = {}) {
-  const attempts = [
+async function newTerminal(dir, exe, args = [], { title = "", minimized = false } = {}) {
+  // 后台（自动）拉起时先记下当前前台窗口：窗口一建出来 Windows 就会抢焦点，
+  // 建完立刻把新窗口改成“最小化 + 不激活”，再把你原来的焦点还回去。
+  const prevHwnd = minimized ? await foregroundWindow() : 0;
+  const attempts = minimized ? [
+    // 后台自动拉起（子 pi / 排队放行）用最小化窗口：不入前台，不抢用户正在打字的焦点
+    () => spawnDetached("cmd.exe", ["/c", "start", "/min", title || "", "cmd", "/k", exe, ...args], { cwd: dir }),
+    () => spawnDetached("wt.exe", ["-w", "new", "-d", dir, ...(title ? ["--title", title] : []), "--suppressApplicationTitle", "cmd", "/k", exe, ...args]),
+  ] : [
     // Windows Terminal：新窗口，不合并到现有标签。
     // --suppressApplicationTitle 很关键：不給它的话 pi 一启动就把控制台标题抢成 `π - <cwd>`
     //（node 的 process.title），窗口就没法按标题认出来了，双击就只能看着又开一个。
@@ -1384,7 +1391,12 @@ async function newTerminal(dir, exe, args = [], { title = "" } = {}) {
     () => spawnDetached("cmd.exe", ["/c", "start", title || "", "cmd", "/k", exe, ...args], { cwd: dir }),
   ];
   for (const run of attempts) {
-    if (await run()) return true;
+    if (await run()) {
+      if (minimized && title) {
+        activateWindow({ title, waitMs: 4000, key: "min:" + title, minimize: true, prevHwnd }).catch(() => {});
+      }
+      return true;
+    }
   }
   return false;
 }
@@ -1395,11 +1407,13 @@ async function newTerminal(dir, exe, args = [], { title = "" } = {}) {
  * 就退回“最新的终端窗口”。失败不影响主流程（窗口已经起来了，只是没抢到焦点）。
  */
 function focusTerminal(title, extra = {}) {
-  const key = "term:" + title;
+  const noActivate = !!extra.noActivate;
+  const key = "term:" + title + (noActivate ? ":nofocus" : "");
   const waitMs = extra.waitMs ?? 5000;
-  activateWindow({ title, waitMs, key }).then((r) => {
-    // 只有“标题压根没找到”才退回按进程找；debounced / platform 之类的不要再抢一次
+  activateWindow({ title, waitMs, key, noActivate }).then((r) => {
+    // 只有“标题压根没找到”才退回按进程找；不抢前台的调用根本不退回（否则又抢了）
     if (r.ok || r.reason !== "not-found") return;
+    if (noActivate) return;
     activateWindow({
       processNames: ["WindowsTerminal", "OpenConsole", "conhost", "cmd"],
       waitMs: 2500,

@@ -21,8 +21,22 @@ param(
   [string] $ProcessName = "",   # 逗号分隔，如 "WindowsTerminal,conhost"
   [int] $WaitMs = 0,
   [int] $AdoptPid = 0,          # 把指定进程的“控制台标题”改成 $AdoptTitle
-  [string] $AdoptTitle = ""
+  [string] $AdoptTitle = "",
+  [switch] $NoActivate,         # 只还原/置前，不抢键盘焦点（后台自动拉起窗口时用）
+  [switch] $QueryForeground,    # 只输出当前前台窗口的 hwnd（拉起窗口前存一份）
+  [switch] $Minimize,           # 把目标窗口改成“最小化但不激活”，可配合 PrevHwnd 把焦点还回去
+  [int] $PrevHwnd = 0
 )
+
+if ($QueryForeground) {
+  Add-Type @'
+using System;using System.Runtime.InteropServices;
+public class PiFg { [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); }
+'@
+  $h = [PiFg]::GetForegroundWindow()
+  [Console]::Out.Write('{"hwnd":' + $h.ToInt64() + '}')
+  exit 0
+}
 
 # -ProcessName 传进来是单个字符串（-File 调用不会按逗号拆数组），这里显式拆开
 $procs = @($ProcessName -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne "" })
@@ -103,6 +117,18 @@ function Activate($h) {
   if ([PiFocus.Native]::IsIconic($h)) {
     [void][PiFocus.Native]::ShowWindowAsync($h, 9)   # SW_RESTORE：最小化 -> 正常显示
     Start-Sleep -Milliseconds 80
+  }
+  if ($Minimize) {
+    # 新拉起的终端窗口默认会把人正在打字的焦点抢走：改成 SW_SHOWMINNOACTIVE，
+    # 再把焦点还给拉起之前的前台窗口（$PrevHwnd）
+    [void][PiFocus.Native]::ShowWindowAsync($h, 7)   # SW_SHOWMINNOACTIVE
+    if ($PrevHwnd -ne 0) { [void][PiFocus.Native]::SetForegroundWindow([IntPtr]::new($PrevHwnd)) }
+    return "min-noactivate"
+  }
+  if ($NoActivate) {
+    # 只提升 z 序 / 显示，但不激活（SWP_NOACTIVATE）——用户正在另一个窗口打字时不会被打断
+    [void][PiFocus.Native]::SetWindowPos($h, [IntPtr]::Zero, 0, 0, 0, 0, 0x53)   # NOSIZE|NOMOVE|NOACTIVATE|SHOWWINDOW
+    return "raised-noactivate"
   }
   # SWP_NOSIZE(1) | SWP_NOMOVE(2) | SWP_SHOWWINDOW(0x40)：只升 z 序，不改大小/位置
   [void][PiFocus.Native]::SetWindowPos($h, [IntPtr]::Zero, 0, 0, 0, 0, 0x43)
