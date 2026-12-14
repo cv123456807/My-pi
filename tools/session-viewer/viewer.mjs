@@ -1519,8 +1519,7 @@ const PI_SCAN_PS = [
   "foreach ($p in Get-CimInstance Win32_Process) {",
   "  $cl = [string] $p.CommandLine",
   "  if (-not $cl) { continue }",
-  "  if ($cl -notmatch '--session') { continue }",
-  "  if ($cl -notmatch 'pi-coding-agent|pi-launcher') { continue }",
+  "  if ($cl -notmatch '--session|pi\\.cmd|pi-coding-agent|pi-launcher') { continue }",
   "  [void] $t.Add(([string] $p.ProcessId) + [char] 9 + $cl)",
   "}",
   "$t -join [char] 10",
@@ -1565,7 +1564,13 @@ async function existingTerminal(sid) {
   if (!s) return null;
   const rec = (await loadTerms()).terms[s];
   const alive = rec?.pid && pidAlive(rec.pid) ? Number(rec.pid) : null;
-  // 没登记、也没有“开着”的迹象 → 直接当没开（不花一次 PowerShell 去探，免得每次双击都等）
+  // 先按标题探一次：标题是我们自己起的（--suppressApplicationTitle 保证没被 pi 抢成 π - cwd），
+  // 这是不依赖登记表的唯一硬证。以前先看登记表→登记表被清空就误报“已关”，
+  // 明明窗口开着却说没法暴露。
+  const hitFirst = await focusOpenTerminal(s);
+  if (hitFirst) return { ok: true, focused: true, title: hitFirst, pid: alive };
+
+  // 没登记、也没有“开着”的迹象 → 当没开（不花第二次 PowerShell 去探，免得每次双击都等）
   const suspect = alive || rec?.title || (await maybeOpen(s));
   if (!suspect) {
     if (rec) await dropTerm(s);
@@ -2564,11 +2569,14 @@ const server = createServer(async (req, res) => {
       let ok = false;
       try { ok = (await stat(cwd)).isDirectory(); } catch {}
       if (!ok) cwd = os.homedir();
-      // 窗口标题 = 拉起后的定位依据（新建的终端窗口常常落在浏览器下面）
-      const title = "pi · 新会话";
-      const started = PI_READY ? await newTerminal(cwd, PI_BIN, [], { title }) : false;
-      if (started) focusTerminal(title);
-      return send(res, 200, { ok: started, cwd, bin: PI_BIN });
+      // 窗口标题 = 拉起后的定位依据（新建的终端窗口常常落在浏览器下面）；
+      // 一定带 --session-id：否则 pi 拿到会话 id 后没人知道这个窗口是哪个会话，
+      // 双击那张卡片就只能报“已关”（没法暴露），甚至再拉一个新 pi。
+      const newSid = uuidv7();
+      const title = sessionWinTitle(newSid);
+      const started = PI_READY ? await newTerminal(cwd, PI_BIN, ["--session-id", newSid], { title }) : false;
+      if (started) { trackTerminal(newSid, title); focusTerminal(title); }
+      return send(res, 200, { ok: started, cwd, bin: PI_BIN, sessionId: newSid, title: started ? title : null });
     }
 
     // 只暴露、不拉新：双击方块时只想把那个“还没关的 pi 窗口”还原并拉到最前
