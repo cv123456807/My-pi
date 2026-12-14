@@ -25,6 +25,7 @@
 │   ├── session-graph/         # 会话图存储与修复（JSON 持久化 + 纯函数计算）
 │   └── scripts/git/           # 自动更新日志 / 版本号钩子（Conventional Commits）
 ├── .pi/skills/pptx/           # 本地 pi 技能：PowerPoint 生成/改版
+├── docs/agent-rules/          # pi 全局工作规则 v3 + A/B 对照实验与数据（诚实记录含被撤回的结论）
 ├── pi-test/                   # 临时试验脚本（诊断、截图，已忽略）
 ├── log/ 会话/ 提交/            # 本地整理用的空目录（不入库）
 ├── CHANGELOG.md  VERSION      # 由 git 钩子自动维护
