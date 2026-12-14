@@ -77,18 +77,13 @@ try {
   await send("Page.navigate", { url: `http://127.0.0.1:${PORT}/graph` + (GRAPH ? `#g=${encodeURIComponent(GRAPH)}` : "") });
   await sleep(1500);
 
-  // 拦截 /api/open：不能真的去开终端；/api/focus：只把已开着的 pi 窗口暴露出来（不拉新 pi）
+  // 拦截 /api/open：不能真的去开终端
   await evalJs(`
     window.__calls = [];
-    window.__show = [];
     window.__ev = [];
     const of = window.fetch;
     window.fetch = (u, o) => {
       const s = String(u);
-      if (s.includes("/api/focus")) {
-        window.__show.push({ url: s, body: JSON.parse((o && o.body) || "{}") });
-        return Promise.resolve(new Response(JSON.stringify({ ok: true, running: true, focused: true }), { status: 200, headers: { "Content-Type": "application/json" } }));
-      }
       if (s.includes("/api/open") || s.includes("/api/graph/spawn")) {
         window.__calls.push({ url: s, body: JSON.parse((o && o.body) || "{}") });
         const reply = ${JSON.stringify(MODE)} === "nodup" ? { ok: true, alreadyOpen: true, focused: true } : { ok: true };
@@ -136,7 +131,6 @@ try {
 
   const out = JSON.parse(await evalJs(`JSON.stringify({
     calls: window.__calls,
-    show: window.__show,
     ev: window.__ev,
     toasts: [...document.querySelectorAll("#toast")].map((e) => e.textContent),
   })`));
@@ -146,13 +140,13 @@ try {
   // nodup 模式：服务端说“已经开着”，页面只能提示“调到最前”，不能还说“已在终端打开 pi”
   const ok = MODE === "nodup"
     ? norm && /已经开着|调到最前/.test(toastText) && !/已在终端打开 pi/.test(toastText)
-    : out.calls.length === 0 && out.show.length === 1 && !!(out.show[0]?.body?.file || out.show[0]?.body?.sessionId);
+    : norm;
   console.log("RESULT", JSON.stringify(out));
   console.log(ok
     ? (MODE === "nodup"
       ? "✅ 已经开着的会话：只把窗口调到最前，没有重复打开"
-      : `✅ 双击${MODE === "hub" ? "根节点" : ""}方块只暴露已有 pi 窗口（0 次 /api/open）`)
-    : (MODE === "nodup" ? "❌ alreadyOpen 时页面提示不对（或没有只发一次请求）" : "❌ 双击没有走 /api/focus（或仍拉了 pi）"));
+      : `✅ 双击${MODE === "hub" ? "根节点" : ""}方块触发了 /api/open`)
+    : (MODE === "nodup" ? "❌ alreadyOpen 时页面提示不对（或没有只发一次请求）" : "❌ 双击没有触发 /api/open"));
   failed = !ok;
 } catch (err) {
   console.error("ERR", err.message);
